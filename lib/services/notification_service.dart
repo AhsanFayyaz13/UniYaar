@@ -102,6 +102,12 @@ class NotificationService {
     return await android.requestExactAlarmsPermission() ?? false;
   }
 
+  /// Cancels every UniYaar notification before the student erases local data.
+  Future<void> cancelAll() async {
+    await initialize();
+    await _plugin.cancelAll();
+  }
+
   /// Replaces this app's class reminders and attendance prompts for seven days.
   Future<void> rescheduleAll({DateTime? now}) async {
     await initialize();

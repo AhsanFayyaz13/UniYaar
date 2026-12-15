@@ -1,0 +1,175 @@
+// Tests settings persistence, Auto-present date handling and erase confirmation.
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import 'package:uniyaar/logic/schedule.dart';
+import 'package:uniyaar/repositories/attendance_repo.dart';
+import 'package:uniyaar/repositories/settings_repo.dart';
+import 'package:uniyaar/repositories/timetable_repo.dart';
+import 'package:uniyaar/screens/more/more_screen.dart';
+import 'package:uniyaar/screens/settings/settings_screen.dart';
+import 'package:uniyaar/services/notification_service.dart';
+import 'package:uniyaar/utils/constants.dart';
+import 'package:uniyaar/utils/theme.dart';
+
+void main() {
+  testWidgets(
+    'Enabling Auto-present saves its start date and refreshes reminders',
+    (WidgetTester tester) async {
+      final _MemorySettingsRepo settingsRepo = _MemorySettingsRepo();
+      final _FakeNotificationService notificationService =
+          _FakeNotificationService(settingsRepo);
+      await tester.pumpWidget(_settingsHost(settingsRepo, notificationService));
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.text('Auto-present'),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Auto-present'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Save attendance settings'),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save attendance settings'));
+      await tester.pumpAndSettle();
+
+      expect(
+        settingsRepo.values[SettingsKeys.attendanceMode],
+        attendanceModeAuto,
+      );
+      expect(
+        settingsRepo.values[SettingsKeys.autoPresentSince],
+        calendarDateKey(DateTime.now()),
+      );
+      expect(notificationService.rescheduleCount, 1);
+    },
+  );
+
+  testWidgets('More opens the Settings screen', (WidgetTester tester) async {
+    final _MemorySettingsRepo settingsRepo = _MemorySettingsRepo();
+    final _FakeNotificationService notificationService =
+        _FakeNotificationService(settingsRepo);
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          Provider<SettingsRepo>.value(value: settingsRepo),
+          Provider<NotificationService>.value(value: notificationService),
+        ],
+        child: MaterialApp(theme: buildAppTheme(), home: const MoreScreen()),
+      ),
+    );
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Semester'), findsOneWidget);
+  });
+
+  testWidgets('Erase confirmation requires the exact word ERASE', (
+    WidgetTester tester,
+  ) async {
+    final _MemorySettingsRepo settingsRepo = _MemorySettingsRepo();
+    final _FakeNotificationService notificationService =
+        _FakeNotificationService(settingsRepo);
+    await tester.pumpWidget(_settingsHost(settingsRepo, notificationService));
+    await tester.pumpAndSettle();
+
+    final Finder eraseCardButton = find.widgetWithText(
+      OutlinedButton,
+      'Erase all data',
+    );
+    await tester.scrollUntilVisible(
+      eraseCardButton,
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(eraseCardButton);
+    await tester.pumpAndSettle();
+    final Finder eraseButton = find.widgetWithText(
+      TextButton,
+      'Erase all data',
+    );
+    expect(tester.widget<TextButton>(eraseButton).onPressed, isNull);
+
+    await tester.enterText(find.byType(TextField).last, 'erase');
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextButton>(eraseButton).onPressed, isNull);
+
+    await tester.enterText(find.byType(TextField).last, 'ERASE');
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextButton>(eraseButton).onPressed, isNotNull);
+    expect(notificationService.cancelCount, 0);
+  });
+}
+
+Widget _settingsHost(
+  SettingsRepo settingsRepo,
+  NotificationService notificationService,
+) {
+  return MultiProvider(
+    providers: [
+      Provider<SettingsRepo>.value(value: settingsRepo),
+      Provider<NotificationService>.value(value: notificationService),
+    ],
+    child: MaterialApp(theme: buildAppTheme(), home: const SettingsScreen()),
+  );
+}
+
+class _MemorySettingsRepo extends SettingsRepo {
+  final Map<String, String> values = {
+    SettingsKeys.semesterName: 'Fall 2026',
+    SettingsKeys.semesterStart: '2026-09-14',
+    SettingsKeys.semesterEnd: '2027-01-22',
+    SettingsKeys.attendanceRule: '0.75',
+    SettingsKeys.attendanceStrict: '1',
+    SettingsKeys.attendanceMode: attendanceModeAsk,
+    SettingsKeys.reminderMinutes: '10',
+    SettingsKeys.preciseReminders: '0',
+  };
+
+  _MemorySettingsRepo() : super();
+
+  @override
+  Future<Map<String, String>> getAll() async => Map.of(values);
+
+  @override
+  Future<void> saveSettings(Map<String, String> updates) async {
+    values.addAll(updates);
+  }
+}
+
+class _FakeNotificationService extends NotificationService {
+  int rescheduleCount = 0;
+  int cancelCount = 0;
+
+  _FakeNotificationService(SettingsRepo settingsRepo)
+    : super(
+        settingsRepo: settingsRepo,
+        timetableRepo: TimetableRepo(settingsRepo: settingsRepo),
+        attendanceRepo: AttendanceRepo(settingsRepo: settingsRepo),
+      );
+
+  @override
+  Future<void> initialize() async {}
+
+  @override
+  Future<bool> requestPreciseReminderPermission() async => true;
+
+  @override
+  Future<void> rescheduleAll({DateTime? now}) async {
+    rescheduleCount++;
+  }
+
+  @override
+  Future<void> cancelAll() async {
+    cancelCount++;
+  }
+}

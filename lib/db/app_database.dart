@@ -38,6 +38,13 @@ class AppDatabase {
     }
   }
 
+  /// Closes and deletes the local database for the confirmed erase-data action.
+  static Future<void> eraseAllData() async {
+    final String path = join(await getDatabasesPath(), fileName);
+    await close();
+    await deleteDatabase(path);
+  }
+
   // Foreign keys are off by default in SQLite, so turn them on for every connection.
   static Future<void> _onConfigure(Database db) async {
     await db.execute('PRAGMA foreign_keys = ON');
@@ -52,16 +59,19 @@ class AppDatabase {
 
   // No upgrades yet: version 1 is the first schema.
   // Example for later: if (oldVersion < 2) { await db.execute('ALTER TABLE ...'); }
-  static Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {}
+  static Future<void> _onUpgrade(
+    Database db,
+    int oldVersion,
+    int newVersion,
+  ) async {}
 
   /// Fills the default settings and the IIUI grade table (SPEC §6.0, §6.3).
   static Future<void> insertDefaults(DatabaseExecutor db) async {
     for (final MapEntry<String, String> entry in defaultSettings.entries) {
-      await db.insert(
-        'settings',
-        {'key': entry.key, 'value': entry.value},
-        conflictAlgorithm: ConflictAlgorithm.ignore,
-      );
+      await db.insert('settings', {
+        'key': entry.key,
+        'value': entry.value,
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
     }
     for (final GradePresetRow row in iiuiGradeScale) {
       await db.insert('grade_scale', {

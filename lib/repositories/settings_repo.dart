@@ -72,6 +72,19 @@ class SettingsRepo {
   Future<void> setBool(String key, bool value) =>
       setString(key, value ? '1' : '0');
 
+  /// Saves related settings together so a partial update is never visible.
+  Future<void> saveSettings(Map<String, String> values) async {
+    final Database db = await _openDb();
+    await db.transaction((Transaction transaction) async {
+      for (final MapEntry<String, String> entry in values.entries) {
+        await transaction.insert('settings', {
+          'key': entry.key,
+          'value': entry.value,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+    });
+  }
+
   /// Saves first-run settings and the selected preset as one database transaction.
   Future<void> saveInitialSetup({
     required String semesterName,
