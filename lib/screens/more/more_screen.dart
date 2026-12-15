@@ -2,6 +2,7 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import '../bus/bus_screen.dart';
 import '../timetable/timetable_screen.dart';
 
 class MoreScreen extends StatelessWidget {
@@ -26,13 +27,24 @@ class MoreScreen extends StatelessWidget {
               );
             },
           ),
+          ListTile(
+            leading: const Icon(Icons.directions_bus_outlined),
+            title: const Text('Bus routes'),
+            subtitle: const Text('Manage bus stops and departure times.'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (BuildContext context) => const BusScreen(),
+                ),
+              );
+            },
+          ),
           const Divider(),
           const ListTile(
             leading: Icon(Icons.more_horiz),
             title: Text('More features'),
-            subtitle: Text(
-              'Bus, Google Classroom, Settings and Privacy will be available in later steps.',
-            ),
+            subtitle: Text('Google Classroom, Settings and Privacy are next.'),
           ),
         ],
       ),
