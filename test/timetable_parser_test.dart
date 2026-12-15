@@ -8,15 +8,14 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:uniyaar/logic/timetable_parser.dart';
 
+import 'helpers/excel_fixture_reader.dart';
+
 void main() {
   late Excel workbook;
   late Map<String, dynamic> expected;
 
   setUpAll(() {
-    workbook = Excel.decodeBytes(
-      File('test/fixtures/iiui_fcit_timetable_fall2026_v2.1.xlsx')
-          .readAsBytesSync(),
-    );
+    workbook = loadExcelFixture('iiui_fcit_timetable_fall2026_v2.1.xlsx');
     expected = jsonDecode(
       File('test/fixtures/expected_iiui_fcit_fall2026.json').readAsStringSync(),
     ) as Map<String, dynamic>;
@@ -25,7 +24,7 @@ void main() {
   test('Parses the real grid workbook and matches the expected batches', () {
     final Sheet sheet = workbook.tables.values.first;
     final TimetableParseResult result = parseTimetableSheet(
-      _sheetToGrid(workbook, sheet),
+      excelSheetToGrid(workbook, sheet),
     );
 
     expect(result.layout, TimetableLayout.grid);
@@ -76,7 +75,7 @@ void main() {
           (MapEntry<String, Sheet> entry) =>
               entry.key.toLowerCase().contains('graduate'),
         );
-    final List<List<String?>> rows = _sheetToGrid(
+    final List<List<String?>> rows = excelSheetToGrid(
       workbook,
       graduateSheet.value,
     );
@@ -217,38 +216,4 @@ Map<String, Object?> _sessionForExpected(TimetableSession session) {
     'name': session.name,
     'cells': session.cells,
   };
-}
-
-List<List<String?>> _sheetToGrid(Excel workbook, Sheet sheet) {
-  final List<List<String?>> grid = [
-    for (final List<Data?> row in sheet.rows)
-      [for (final Data? cell in row) _cellText(cell)],
-  ];
-
-  for (final String mergedRange in workbook.getMergedCells(sheet.sheetName)) {
-    final List<String> coordinates = mergedRange.split(':');
-    final CellIndex start = CellIndex.indexByString(coordinates.first);
-    final CellIndex end = CellIndex.indexByString(coordinates.last);
-    final String? topLeftValue = grid[start.rowIndex][start.columnIndex];
-    for (int row = start.rowIndex; row <= end.rowIndex; row++) {
-      for (
-        int column = start.columnIndex;
-        column <= end.columnIndex;
-        column++
-      ) {
-        grid[row][column] = topLeftValue;
-      }
-    }
-  }
-  return grid;
-}
-
-String? _cellText(Data? cell) {
-  final CellValue? value = cell?.value;
-  if (value == null) {
-    return null;
-  }
-  final String text = value.write(cell?.cellStyle?.numberFormat);
-  final String normalized = text.replaceAll(RegExp(r'\s+'), ' ').trim();
-  return normalized.isEmpty ? null : normalized;
 }
