@@ -10,6 +10,7 @@ import '../../repositories/timetable_editor_repo.dart';
 import '../../utils/constants.dart';
 import '../courses/course_detail_screen.dart';
 import 'days_off_screen.dart';
+import 'timetable_import_screen.dart';
 
 class TimetableScreen extends StatefulWidget {
   const TimetableScreen({super.key});
@@ -69,12 +70,30 @@ class _TimetableScreenState extends State<TimetableScreen> {
     );
   }
 
+  Future<void> _openImport() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) => const TimetableImportScreen(),
+      ),
+    );
+    if (mounted) {
+      setState(() {
+        _dataFuture = _loadTimetable();
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Timetable'),
         actions: [
+          IconButton(
+            tooltip: 'Import timetable or exams',
+            onPressed: _openImport,
+            icon: const Icon(Icons.file_upload_outlined),
+          ),
           IconButton(
             tooltip: 'Manage days off',
             onPressed: _openDaysOff,
@@ -162,7 +181,11 @@ class _TimetableScreenState extends State<TimetableScreen> {
                             color: Colors.white,
                           ),
                         ),
-                        title: Text(course.displayName),
+                        title: Text(
+                          slot.kind == slotKindEvent
+                              ? slot.teacher ?? course.displayName
+                              : course.displayName,
+                        ),
                         subtitle: Text(
                           '${slot.startTime}–${slot.endTime}'
                           '$roomSuffix'

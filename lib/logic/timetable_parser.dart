@@ -694,6 +694,9 @@ String? _normalizeCode(String value) {
   return '${match.group(1)!.toUpperCase()}${match.group(2)}';
 }
 
+/// Returns a normalized course code, e.g. `CS-363` becomes `CS363`.
+String? normalizeCourseCode(String value) => _normalizeCode(value);
+
 /// Extracts the course name before or after its code and removes annotations.
 /// For example, `E-Comerece (SE346) (T)` yields `E-Comerece`.
 String? _courseName(String text, RegExpMatch codeMatch) {

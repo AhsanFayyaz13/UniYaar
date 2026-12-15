@@ -10,6 +10,7 @@ import 'db/app_database.dart';
 import 'repositories/course_repo.dart';
 import 'repositories/settings_repo.dart';
 import 'repositories/timetable_editor_repo.dart';
+import 'repositories/timetable_import_repo.dart';
 import 'screens/home_shell.dart';
 import 'utils/constants.dart';
 import 'utils/theme.dart';
@@ -39,6 +40,7 @@ class UniYaarApp extends StatelessWidget {
         Provider<SettingsRepo>(create: (_) => SettingsRepo()),
         Provider<CourseRepo>(create: (_) => CourseRepo()),
         Provider<TimetableEditorRepo>(create: (_) => TimetableEditorRepo()),
+        Provider<TimetableImportRepo>(create: (_) => TimetableImportRepo()),
       ],
       child: MaterialApp(
         title: appName,

@@ -1,0 +1,863 @@
+// Guides students through timetable and exam imports (US-4 and US-4b).
+
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../../logic/exam_import_mapper.dart';
+import '../../logic/exam_sheet_parser.dart';
+import '../../logic/timetable_import_mapper.dart';
+import '../../logic/timetable_parser.dart';
+import '../../models/course.dart';
+import '../../models/task.dart';
+import '../../repositories/course_repo.dart';
+import '../../repositories/settings_repo.dart';
+import '../../repositories/timetable_import_repo.dart';
+import '../../services/timetable_import_service.dart';
+import '../../utils/constants.dart';
+
+enum _ImportMode { timetable, exams }
+
+class TimetableImportScreen extends StatefulWidget {
+  const TimetableImportScreen({super.key});
+
+  @override
+  State<TimetableImportScreen> createState() => _TimetableImportScreenState();
+}
+
+class _TimetableImportScreenState extends State<TimetableImportScreen> {
+  final TimetableImportService _service = const TimetableImportService();
+  CourseRepo? _courseRepo;
+  SettingsRepo? _settingsRepo;
+  TimetableImportRepo? _importRepo;
+
+  _ImportMode? _mode;
+  bool _loading = false;
+  List<Course> _courses = [];
+  List<ParsedTimetableSheet> _timetableSheets = [];
+  List<ParsedExamSheet> _examSheets = [];
+  ParsedTimetableSheet? _timetableSheet;
+  ParsedExamSheet? _examSheet;
+  String? _batch;
+  final Set<int> _selectedSessions = {};
+  final Set<int> _selectedEvents = {};
+  final Set<int> _selectedExams = {};
+  final Map<String, int?> _courseChoices = {};
+  final Map<String, String> _courseNames = {};
+  final Map<String, String> _shortNames = {};
+  final Map<String, double> _creditHours = {};
+  bool _showOtherBatches = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _courseRepo ??= Provider.of<CourseRepo>(context, listen: false);
+    _settingsRepo ??= Provider.of<SettingsRepo>(context, listen: false);
+    _importRepo ??= Provider.of<TimetableImportRepo>(context, listen: false);
+  }
+
+  Future<void> _startImport(_ImportMode mode) async {
+    setState(() {
+      _loading = true;
+      _mode = mode;
+    });
+    try {
+      final PickedImportFile? file = await _service.pickFile();
+      if (file == null) {
+        if (mounted) {
+          setState(() {
+            _loading = false;
+            _mode = null;
+          });
+        }
+        return;
+      }
+
+      final List<Course> courses = await _courseRepo!.getCourses();
+      if (mode == _ImportMode.timetable) {
+        final List<ParsedTimetableSheet> sheets = _service.parseTimetableFile(
+          fileName: file.name,
+          bytes: file.bytes,
+        );
+        final String? savedBatch = await _settingsRepo!.getString(
+          SettingsKeys.myBatch,
+        );
+        if (!mounted) {
+          return;
+        }
+        setState(() {
+          _courses = courses;
+          _timetableSheets = sheets;
+          _timetableSheet = sheets.first;
+          _batch =
+              savedBatch != null &&
+                  sheets.first.result.batches.contains(savedBatch)
+              ? savedBatch
+              : sheets.first.result.batches.firstOrNull;
+          _loading = false;
+        });
+        _selectTimetableBatch(_batch);
+      } else {
+        final List<ParsedExamSheet> sheets = _service.parseExamFile(
+          fileName: file.name,
+          bytes: file.bytes,
+        );
+        final String? savedBatch = await _settingsRepo!.getString(
+          SettingsKeys.myBatch,
+        );
+        if (!mounted) {
+          return;
+        }
+        setState(() {
+          _courses = courses;
+          _examSheets = sheets;
+          _examSheet = sheets.first;
+          _batch = savedBatch;
+          _loading = false;
+        });
+        _selectExamBatch(_batch);
+      }
+    } on FormatException catch (error) {
+      _showError("We couldn't read this file. ${error.message}");
+      _resetImport();
+    } catch (error) {
+      _showError('Import could not be prepared. Please try another file.');
+      debugPrint('Could not prepare import: $error');
+      _resetImport();
+    }
+  }
+
+  void _selectTimetableBatch(String? batch) {
+    final ParsedTimetableSheet? sheet = _timetableSheet;
+    if (sheet == null || batch == null) {
+      return;
+    }
+    setState(() {
+      _batch = batch;
+      _selectedSessions
+        ..clear()
+        ..addAll([
+          for (int index = 0; index < sheet.result.sessions.length; index++)
+            if (batchMatches(sheet.result.sessions[index].batch, batch)) index,
+        ]);
+      _selectedEvents.clear();
+      _showOtherBatches = false;
+      _resetCourseDrafts();
+    });
+  }
+
+  void _selectExamBatch(String? batch) {
+    final ParsedExamSheet? sheet = _examSheet;
+    if (sheet == null || batch == null) {
+      return;
+    }
+    final DateTime now = DateTime.now();
+    setState(() {
+      _batch = batch;
+      _selectedExams
+        ..clear()
+        ..addAll([
+          for (int index = 0; index < sheet.result.exams.length; index++)
+            if (batchMatches(sheet.result.exams[index].batches, batch) &&
+                !_isPast(sheet.result.exams[index], now))
+              index,
+        ]);
+      _courseChoices.clear();
+      for (final ParsedExam exam in sheet.result.exams) {
+        final Course? matched = matchExamCourse(exam, _courses);
+        _courseChoices[_examKey(exam)] = matched?.id;
+      }
+    });
+  }
+
+  void _resetCourseDrafts() {
+    final List<TimetableSession> selected = _selectedSessions
+        .map((int index) => _timetableSheet!.result.sessions[index])
+        .toList();
+    for (final CourseImportSuggestion suggestion in suggestImportedCourses(
+      selected,
+    )) {
+      final Course? matched = _courseForCode(suggestion.code);
+      _courseChoices.putIfAbsent(suggestion.code, () => matched?.id);
+      _courseNames.putIfAbsent(
+        suggestion.code,
+        () => matched?.name ?? suggestion.name,
+      );
+      _shortNames.putIfAbsent(
+        suggestion.code,
+        () => matched?.shortName ?? suggestion.shortName,
+      );
+      _creditHours.putIfAbsent(
+        suggestion.code,
+        () => matched?.creditHours ?? suggestion.creditHours,
+      );
+    }
+  }
+
+  Course? _courseForCode(String code) {
+    for (final Course course in _courses) {
+      if (normalizeCourseCode(course.code ?? '') == code) {
+        return course;
+      }
+    }
+    return null;
+  }
+
+  List<String> _timetableBatches() {
+    final List<String> batches = _timetableSheet?.result.batches ?? [];
+    return batches;
+  }
+
+  List<String> _examBatches() {
+    final Set<String> batches = {};
+    for (final ParsedExam exam in _examSheet?.result.exams ?? []) {
+      for (final String batch in exam.batches.split('/')) {
+        final String value = batch.trim();
+        if (value.isNotEmpty) {
+          batches.add(value);
+        }
+      }
+    }
+    if (_batch != null) {
+      batches.add(_batch!);
+    }
+    final List<String> result = batches.toList()..sort();
+    return result;
+  }
+
+  Future<void> _saveTimetable() async {
+    final ParsedTimetableSheet? sheet = _timetableSheet;
+    final String? batch = _batch;
+    if (sheet == null || batch == null) {
+      return;
+    }
+    final List<TimetableSession> sessions = _selectedSessions
+        .map((int index) => sheet.result.sessions[index])
+        .toList();
+    if (sessions.isEmpty) {
+      _showError('Select at least one class before importing.');
+      return;
+    }
+    final List<CourseImportSuggestion> suggestions = suggestImportedCourses(
+      sessions,
+    );
+    final List<Course> courses = [];
+    for (final CourseImportSuggestion suggestion in suggestions) {
+      final String code = suggestion.code;
+      final int? courseId = _courseChoices[code];
+      final Course? existing = _courseById(courseId);
+      final double credits = _creditHours[code] ?? suggestion.creditHours;
+      if ((_courseNames[code] ?? suggestion.name).trim().isEmpty ||
+          credits <= 0) {
+        _showError('Each course needs a name and positive credit hours.');
+        return;
+      }
+      courses.add(
+        Course(
+          id: existing?.id,
+          name: _courseNames[code] ?? suggestion.name,
+          shortName: _shortNames[code] ?? suggestion.shortName,
+          code: suggestion.code,
+          creditHours: credits,
+          instructor: existing?.instructor ?? suggestion.instructor,
+          room: existing?.room ?? suggestion.room,
+          color: existing?.color ?? suggestion.color,
+          attendanceRule: existing?.attendanceRule,
+          reminderMinutes: existing?.reminderMinutes,
+          actualGrade: existing?.actualGrade,
+          repeatOldGrade: existing?.repeatOldGrade,
+          source: existing?.source ?? sourceImport,
+          archived: existing?.archived ?? false,
+        ),
+      );
+    }
+    final List<TimetableOtherItem> events = [
+      for (final int index in _selectedEvents) sheet.result.otherItems[index],
+    ];
+
+    setState(() {
+      _loading = true;
+    });
+    try {
+      await _importRepo!.importTimetable(
+        batch: batch,
+        courses: courses,
+        sessions: sessions,
+        events: events,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Timetable imported.')));
+        Navigator.of(context).pop();
+      }
+    } catch (error) {
+      _showError('Timetable import failed. Your saved data was not changed.');
+      debugPrint('Timetable import failed: $error');
+      if (mounted) {
+        setState(() {
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _saveExams() async {
+    final ParsedExamSheet? sheet = _examSheet;
+    if (sheet == null) {
+      return;
+    }
+    final List<Task> tasks = [];
+    for (final int index in _selectedExams) {
+      final ParsedExam exam = sheet.result.exams[index];
+      final Course? course = _courseById(_courseChoices[_examKey(exam)]);
+      if (_courseChoices[_examKey(exam)] != null && course == null) {
+        _showError('A selected course is no longer available.');
+        return;
+      }
+      tasks.add(
+        importedExamTask(exam, kind: sheet.result.kind, course: course),
+      );
+    }
+    if (tasks.isEmpty) {
+      _showError('Select at least one exam before importing.');
+      return;
+    }
+
+    setState(() {
+      _loading = true;
+    });
+    try {
+      await _importRepo!.importExams(tasks);
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Exams imported.')));
+        Navigator.of(context).pop();
+      }
+    } catch (error) {
+      _showError('Exam import failed. Your saved data was not changed.');
+      debugPrint('Exam import failed: $error');
+      if (mounted) {
+        setState(() {
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  Course? _courseById(int? id) {
+    if (id == null) {
+      return null;
+    }
+    for (final Course course in _courses) {
+      if (course.id == id) {
+        return course;
+      }
+    }
+    return null;
+  }
+
+  String _examKey(ParsedExam exam) {
+    return '${exam.date}:${exam.start}:${exam.code ?? exam.name}';
+  }
+
+  bool _isPast(ParsedExam exam, DateTime now) {
+    return DateTime.parse('${exam.date}T${exam.start}:00').isBefore(now);
+  }
+
+  void _resetImport() {
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _mode = null;
+      _loading = false;
+    });
+  }
+
+  void _showError(String message) {
+    if (!mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Import')),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _mode == null
+          ? _buildModePicker()
+          : _buildImportReview(),
+    );
+  }
+
+  Widget _buildModePicker() {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Text(
+          'What would you like to import?',
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.calendar_month_outlined),
+            title: const Text('Class timetable'),
+            subtitle: const Text('Import weekly classes from Excel or CSV.'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _startImport(_ImportMode.timetable),
+          ),
+        ),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.event_note_outlined),
+            title: const Text('Exam date sheet'),
+            subtitle: const Text('Import midterm or final exam dates.'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _startImport(_ImportMode.exams),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildImportReview() {
+    final bool isTimetable = _mode == _ImportMode.timetable;
+    final List<String> sheets = isTimetable
+        ? _timetableSheets
+              .map((ParsedTimetableSheet item) => item.name)
+              .toList()
+        : _examSheets.map((ParsedExamSheet item) => item.name).toList();
+    final String selectedSheet = isTimetable
+        ? _timetableSheet?.name ?? ''
+        : _examSheet?.name ?? '';
+    final List<String> batches = isTimetable
+        ? _timetableBatches()
+        : _examBatches();
+    final String? batch = _batch;
+    if (sheets.isEmpty) {
+      return const Center(child: Text('No import file is ready.'));
+    }
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          child: _buildProgress(isTimetable),
+        ),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              if (sheets.length > 1)
+                DropdownButtonFormField<String>(
+                  initialValue: selectedSheet,
+                  decoration: const InputDecoration(labelText: 'Sheet'),
+                  items: [
+                    for (final String sheet in sheets)
+                      DropdownMenuItem(value: sheet, child: Text(sheet)),
+                  ],
+                  onChanged: (String? value) {
+                    if (value == null) {
+                      return;
+                    }
+                    setState(() {
+                      if (isTimetable) {
+                        _timetableSheet = _timetableSheets.firstWhere(
+                          (ParsedTimetableSheet item) => item.name == value,
+                        );
+                      } else {
+                        _examSheet = _examSheets.firstWhere(
+                          (ParsedExamSheet item) => item.name == value,
+                        );
+                      }
+                      _batch = null;
+                    });
+                    if (isTimetable) {
+                      final String? nextBatch = _timetableBatches().firstOrNull;
+                      _selectTimetableBatch(nextBatch);
+                    } else {
+                      _selectExamBatch(_examBatches().firstOrNull);
+                    }
+                  },
+                ),
+              DropdownButtonFormField<String>(
+                initialValue: batches.contains(batch) ? batch : null,
+                decoration: InputDecoration(
+                  labelText: isTimetable ? 'Choose your batch' : 'Your batch',
+                ),
+                items: [
+                  for (final String value in batches)
+                    DropdownMenuItem(value: value, child: Text(value)),
+                ],
+                onChanged: isTimetable
+                    ? _selectTimetableBatch
+                    : _selectExamBatch,
+              ),
+              const SizedBox(height: 12),
+              if (batch != null)
+                isTimetable
+                    ? _buildTimetableReview(batch)
+                    : _buildExamReview(batch),
+            ],
+          ),
+        ),
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: batch == null
+                    ? null
+                    : isTimetable
+                    ? _saveTimetable
+                    : _saveExams,
+                child: Text(isTimetable ? 'Import timetable' : 'Import exams'),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildProgress(bool isTimetable) {
+    final List<String> steps = isTimetable
+        ? const ['File', 'Layout', 'Batch', 'Your classes', 'Review']
+        : const ['File', 'Batch', 'Your exams', 'Review'];
+    return Wrap(
+      spacing: 6,
+      runSpacing: 4,
+      children: [
+        for (int index = 0; index < steps.length; index++)
+          Chip(
+            visualDensity: VisualDensity.compact,
+            label: Text(steps[index]),
+            backgroundColor: index == steps.length - 1
+                ? Theme.of(context).colorScheme.primaryContainer
+                : null,
+          ),
+      ],
+    );
+  }
+
+  Widget _buildTimetableReview(String batch) {
+    final ParsedTimetableSheet sheet = _timetableSheet!;
+    final List<int> visibleSessionIndexes = [
+      for (int index = 0; index < sheet.result.sessions.length; index++)
+        if (_showOtherBatches ||
+            batchMatches(sheet.result.sessions[index].batch, batch))
+          index,
+    ];
+    final List<int> visibleEventIndexes = [
+      for (int index = 0; index < sheet.result.otherItems.length; index++)
+        if (!sheet.result.otherItems[index].routine &&
+            batchMatches(sheet.result.otherItems[index].batch, batch))
+          index,
+    ];
+    final List<TimetableSession> selected = _selectedSessions
+        .map((int index) => sheet.result.sessions[index])
+        .toList();
+    final List<CourseImportSuggestion> suggestions = suggestImportedCourses(
+      selected,
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (sheet.result.problems.isNotEmpty) _buildProblems(sheet),
+        Text('Your classes', style: Theme.of(context).textTheme.titleMedium),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Add from another row'),
+          value: _showOtherBatches,
+          onChanged: (bool value) {
+            setState(() {
+              _showOtherBatches = value;
+            });
+          },
+        ),
+        for (final int index in visibleSessionIndexes)
+          _buildSessionTile(index, sheet.result.sessions[index]),
+        if (visibleEventIndexes.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Text(
+            'Other items (optional reminders)',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          for (final int index in visibleEventIndexes)
+            _buildEventTile(index, sheet.result.otherItems[index]),
+        ],
+        if (suggestions.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Text(
+            'Review courses',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          for (final CourseImportSuggestion suggestion in suggestions)
+            _buildCourseReview(suggestion),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildSessionTile(int index, TimetableSession session) {
+    final String room = session.room == null ? '' : ' · ${session.room}';
+    final String teacher = session.teacher == null
+        ? ''
+        : ' · ${session.teacher}';
+    return CheckboxListTile(
+      contentPadding: EdgeInsets.zero,
+      value: _selectedSessions.contains(index),
+      title: Text('${session.code} ${session.name ?? ''}'.trim()),
+      subtitle: Text(
+        '${_weekdayName(session.day)} ${session.start}–${session.end}'
+        '$room$teacher',
+      ),
+      secondary: const Text('imported'),
+      onChanged: (bool? value) {
+        setState(() {
+          if (value == true) {
+            _selectedSessions.add(index);
+          } else {
+            _selectedSessions.remove(index);
+          }
+          _resetCourseDrafts();
+        });
+      },
+    );
+  }
+
+  Widget _buildEventTile(int index, TimetableOtherItem event) {
+    return CheckboxListTile(
+      contentPadding: EdgeInsets.zero,
+      value: _selectedEvents.contains(index),
+      title: Text(event.text),
+      subtitle: Text('${_weekdayName(event.day)} ${event.start}–${event.end}'),
+      onChanged: (bool? value) {
+        setState(() {
+          if (value == true) {
+            _selectedEvents.add(index);
+          } else {
+            _selectedEvents.remove(index);
+          }
+        });
+      },
+    );
+  }
+
+  Widget _buildCourseReview(CourseImportSuggestion suggestion) {
+    final String code = suggestion.code;
+    final int? selectedId = _courseChoices[code];
+    final List<Course> matchingCourses = _courses
+        .where(
+          (Course course) =>
+              course.id != null &&
+              normalizeCourseCode(course.code ?? '') == code,
+        )
+        .toList();
+    return Card(
+      margin: const EdgeInsets.symmetric(vertical: 6),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(code, style: Theme.of(context).textTheme.titleSmall),
+            DropdownButtonFormField<int?>(
+              initialValue:
+                  matchingCourses.any(
+                    (Course course) => course.id == selectedId,
+                  )
+                  ? selectedId
+                  : null,
+              decoration: const InputDecoration(labelText: 'Course'),
+              items: [
+                const DropdownMenuItem<int?>(
+                  value: null,
+                  child: Text('Create a new course'),
+                ),
+                for (final Course course in matchingCourses)
+                  DropdownMenuItem<int?>(
+                    value: course.id,
+                    child: Text(course.name),
+                  ),
+              ],
+              onChanged: (int? value) {
+                setState(() {
+                  _courseChoices[code] = value;
+                  final Course? matched = _courseById(value);
+                  _courseNames[code] = matched?.name ?? suggestion.name;
+                  _shortNames[code] =
+                      matched?.shortName ?? suggestion.shortName;
+                  _creditHours[code] =
+                      matched?.creditHours ?? suggestion.creditHours;
+                });
+              },
+            ),
+            TextFormField(
+              key: ValueKey<String>('name:$code'),
+              initialValue: _courseNames[code] ?? suggestion.name,
+              decoration: const InputDecoration(labelText: 'Course name'),
+              onChanged: (String value) => _courseNames[code] = value,
+            ),
+            TextFormField(
+              key: ValueKey<String>('short:$code'),
+              initialValue: _shortNames[code] ?? suggestion.shortName,
+              decoration: const InputDecoration(labelText: 'Short name'),
+              onChanged: (String value) => _shortNames[code] = value,
+            ),
+            TextFormField(
+              key: ValueKey<String>('credits:$code'),
+              initialValue: (_creditHours[code] ?? suggestion.creditHours)
+                  .toString(),
+              decoration: const InputDecoration(labelText: 'Credit hours'),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              onChanged: (String value) {
+                final double? parsed = double.tryParse(value);
+                if (parsed != null) {
+                  _creditHours[code] = parsed;
+                }
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildProblems(ParsedTimetableSheet sheet) {
+    return Card(
+      color: Theme.of(context).colorScheme.tertiaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              "We couldn't read ${sheet.result.problems.length} cells. "
+              "They're listed below. You can add those classes by hand.",
+            ),
+            for (final TimetableParseProblem problem in sheet.result.problems)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  '${problem.cell}: "${problem.text}" — ${problem.reason}',
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildExamReview(String batch) {
+    final ParsedExamSheet sheet = _examSheet!;
+    final List<int> indexes = [
+      for (int index = 0; index < sheet.result.exams.length; index++)
+        if (batchMatches(sheet.result.exams[index].batches, batch)) index,
+    ];
+    final bool hasPastExams = indexes.any(
+      (int index) => _isPast(sheet.result.exams[index], DateTime.now()),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '${indexes.length} ${sheet.result.kind} exams for $batch',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        if (hasPastExams)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: Text(
+              'These exams have already happened. Import them anyway as a record?',
+            ),
+          ),
+        for (final int index in indexes)
+          _buildExamTile(index, sheet.result.exams[index]),
+      ],
+    );
+  }
+
+  Widget _buildExamTile(int index, ParsedExam exam) {
+    final bool past = _isPast(exam, DateTime.now());
+    final String room = exam.room == null ? '' : ' · ${exam.room}';
+    final String label = '${exam.name}${exam.lab ? ' (Lab)' : ''}';
+    final List<Course> choices = _courses
+        .where((Course course) => course.id != null)
+        .toList();
+    final String key = _examKey(exam);
+    final int? selectedId = _courseChoices[key];
+    return Card(
+      margin: const EdgeInsets.symmetric(vertical: 5),
+      child: Padding(
+        padding: const EdgeInsets.all(10),
+        child: Column(
+          children: [
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _selectedExams.contains(index),
+              title: Text(label),
+              subtitle: Text(
+                '${exam.date} · ${exam.start}–${exam.end}$room'
+                '${past ? ' · Past exam' : ''}',
+              ),
+              onChanged: (bool? value) {
+                setState(() {
+                  if (value == true) {
+                    _selectedExams.add(index);
+                  } else {
+                    _selectedExams.remove(index);
+                  }
+                });
+              },
+            ),
+            DropdownButtonFormField<int?>(
+              initialValue:
+                  choices.any((Course course) => course.id == selectedId)
+                  ? selectedId
+                  : null,
+              decoration: const InputDecoration(labelText: 'Link to course'),
+              items: [
+                const DropdownMenuItem<int?>(
+                  value: null,
+                  child: Text('No linked course'),
+                ),
+                for (final Course course in choices)
+                  DropdownMenuItem<int?>(
+                    value: course.id,
+                    child: Text(course.name),
+                  ),
+              ],
+              onChanged: (int? value) {
+                setState(() {
+                  _courseChoices[key] = value;
+                });
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _weekdayName(int weekday) {
+    const List<String> names = [
+      'Monday',
+      'Tuesday',
+      'Wednesday',
+      'Thursday',
+      'Friday',
+      'Saturday',
+      'Sunday',
+    ];
+    return names[weekday - 1];
+  }
+}
