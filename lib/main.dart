@@ -7,7 +7,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'db/app_database.dart';
+import 'repositories/course_repo.dart';
 import 'repositories/settings_repo.dart';
+import 'repositories/timetable_editor_repo.dart';
 import 'screens/home_shell.dart';
 import 'utils/constants.dart';
 import 'utils/theme.dart';
@@ -35,6 +37,8 @@ class UniYaarApp extends StatelessWidget {
       providers: [
         // Repositories are shared; ChangeNotifier providers are added per feature.
         Provider<SettingsRepo>(create: (_) => SettingsRepo()),
+        Provider<CourseRepo>(create: (_) => CourseRepo()),
+        Provider<TimetableEditorRepo>(create: (_) => TimetableEditorRepo()),
       ],
       child: MaterialApp(
         title: appName,

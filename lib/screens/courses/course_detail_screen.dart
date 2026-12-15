@@ -1,0 +1,240 @@
+// Shows one course and lets the student add or edit its weekly class slots.
+
+import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../../models/class_slot.dart';
+import '../../models/course.dart';
+import '../../repositories/course_repo.dart';
+import '../../repositories/timetable_editor_repo.dart';
+import '../../utils/constants.dart';
+import 'course_form_screen.dart';
+import 'slot_form_sheet.dart';
+
+class CourseDetailScreen extends StatefulWidget {
+  final Course course;
+
+  const CourseDetailScreen({super.key, required this.course});
+
+  @override
+  State<CourseDetailScreen> createState() => _CourseDetailScreenState();
+}
+
+class _CourseDetailScreenState extends State<CourseDetailScreen> {
+  late Course _course;
+  CourseRepo? _courseRepo;
+  TimetableEditorRepo? _timetableRepo;
+  Future<List<ClassSlot>>? _slotsFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _course = widget.course;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_slotsFuture == null) {
+      _courseRepo = Provider.of<CourseRepo>(context, listen: false);
+      _timetableRepo = Provider.of<TimetableEditorRepo>(context, listen: false);
+      _slotsFuture = _loadSlots();
+    }
+  }
+
+  Future<List<ClassSlot>> _loadSlots() {
+    final int? courseId = _course.id;
+    if (courseId == null) {
+      throw StateError('A saved course is missing its database ID.');
+    }
+    return _timetableRepo!.getClassSlots(courseId: courseId);
+  }
+
+  Future<void> _editCourse() async {
+    final bool? saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (BuildContext context) => CourseFormScreen(course: _course),
+      ),
+    );
+    if (saved != true || !mounted) {
+      return;
+    }
+    final int? id = _course.id;
+    if (id == null) {
+      throw StateError('A saved course is missing its database ID.');
+    }
+    final Course? updated = await _courseRepo!.getCourse(id);
+    if (updated != null && mounted) {
+      setState(() {
+        _course = updated;
+      });
+    }
+  }
+
+  Future<void> _addSlot() async {
+    final int? courseId = _course.id;
+    if (courseId == null) {
+      throw StateError('A saved course is missing its database ID.');
+    }
+    final bool? saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (BuildContext context) => SlotFormSheet(courseId: courseId),
+    );
+    if (saved == true && mounted) {
+      setState(() {
+        _slotsFuture = _loadSlots();
+      });
+    }
+  }
+
+  Future<void> _editSlot(ClassSlot slot) async {
+    final int? courseId = _course.id;
+    if (courseId == null) {
+      throw StateError('A saved course is missing its database ID.');
+    }
+    final bool? saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (BuildContext context) =>
+          SlotFormSheet(courseId: courseId, slot: slot),
+    );
+    if (saved == true && mounted) {
+      setState(() {
+        _slotsFuture = _loadSlots();
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(_course.displayName),
+        actions: [
+          IconButton(
+            tooltip: 'Edit course',
+            onPressed: _editCourse,
+            icon: const Icon(Icons.edit_outlined),
+          ),
+        ],
+      ),
+      body: FutureBuilder<List<ClassSlot>>(
+        future: _slotsFuture,
+        builder:
+            (BuildContext context, AsyncSnapshot<List<ClassSlot>> snapshot) {
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (snapshot.hasError) {
+                return _buildError(snapshot.error!);
+              }
+              final List<ClassSlot>? slots = snapshot.data;
+              if (slots == null) {
+                return _buildError(
+                  StateError('Class times could not be loaded.'),
+                );
+              }
+              return ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  Card(
+                    child: ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor: Color(_course.color),
+                        child: const Icon(Icons.school, color: Colors.white),
+                      ),
+                      title: Text(_course.name),
+                      subtitle: Text(
+                        [
+                          if (_course.code != null) _course.code!,
+                          '${_course.creditHours} credits',
+                          if (_course.instructor != null) _course.instructor!,
+                        ].join(' · '),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Weekly class times',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  if (slots.isEmpty)
+                    const Card(
+                      child: Padding(
+                        padding: EdgeInsets.all(16),
+                        child: Text('No class times added.'),
+                      ),
+                    ),
+                  for (final ClassSlot slot in slots) _buildSlotCard(slot),
+                ],
+              );
+            },
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _addSlot,
+        icon: const Icon(Icons.add),
+        label: const Text('Add class time'),
+      ),
+    );
+  }
+
+  Widget _buildSlotCard(ClassSlot slot) {
+    final String room = slot.room == null ? '' : ' · ${slot.room}';
+    final String teacher = slot.teacher == null ? '' : ' · ${slot.teacher}';
+    return Card(
+      child: ListTile(
+        leading: Icon(
+          slot.kind == 'lab' ? Icons.science_outlined : Icons.schedule,
+        ),
+        title: Text('${_weekdayName(slot.weekday)} · ${slot.kind}'),
+        subtitle: Text('${slot.startTime}–${slot.endTime}$room$teacher'),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              slot.source == sourceImport ? 'imported' : 'manual',
+              style: Theme.of(context).textTheme.labelSmall,
+            ),
+            IconButton(
+              tooltip: 'Edit class time',
+              onPressed: () => _editSlot(slot),
+              icon: const Icon(Icons.edit_outlined),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildError(Object error) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Class times could not be loaded.'),
+            const SizedBox(height: 8),
+            Text('$error', textAlign: TextAlign.center),
+            const SizedBox(height: 16),
+            FilledButton(
+              onPressed: () {
+                setState(() {
+                  _slotsFuture = _loadSlots();
+                });
+              },
+              child: const Text('Try again'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _weekdayName(int weekday) {
+    final DateTime date = DateTime(2026, 1, 5 + weekday - 1);
+    return DateFormat('EEEE').format(date);
+  }
+}

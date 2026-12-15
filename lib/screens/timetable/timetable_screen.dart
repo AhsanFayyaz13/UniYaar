@@ -1,0 +1,242 @@
+// Shows saved weekly class slots and links to holiday management (US-3, US-5).
+
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../../models/class_slot.dart';
+import '../../models/course.dart';
+import '../../repositories/course_repo.dart';
+import '../../repositories/timetable_editor_repo.dart';
+import '../../utils/constants.dart';
+import '../courses/course_detail_screen.dart';
+import 'days_off_screen.dart';
+
+class TimetableScreen extends StatefulWidget {
+  const TimetableScreen({super.key});
+
+  @override
+  State<TimetableScreen> createState() => _TimetableScreenState();
+}
+
+class _TimetableScreenState extends State<TimetableScreen> {
+  CourseRepo? _courseRepo;
+  TimetableEditorRepo? _timetableRepo;
+  Future<_TimetableData>? _dataFuture;
+  int _weekday = DateTime.now().weekday;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_dataFuture == null) {
+      _courseRepo = Provider.of<CourseRepo>(context, listen: false);
+      _timetableRepo = Provider.of<TimetableEditorRepo>(context, listen: false);
+      _dataFuture = _loadTimetable();
+    }
+  }
+
+  Future<_TimetableData> _loadTimetable() async {
+    final List<Course> courses = await _courseRepo!.getCourses();
+    final List<ClassSlot> slots = await _timetableRepo!.getClassSlots();
+    final Map<int, Course> coursesById = {};
+    for (final Course course in courses) {
+      final int? id = course.id;
+      if (id == null) {
+        throw StateError('A saved course is missing its database ID.');
+      }
+      coursesById[id] = course;
+    }
+    return _TimetableData(coursesById: coursesById, slots: slots);
+  }
+
+  Future<void> _openCourse(Course course) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) => CourseDetailScreen(course: course),
+      ),
+    );
+    if (mounted) {
+      setState(() {
+        _dataFuture = _loadTimetable();
+      });
+    }
+  }
+
+  Future<void> _openDaysOff() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) => const DaysOffScreen(),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Timetable'),
+        actions: [
+          IconButton(
+            tooltip: 'Manage days off',
+            onPressed: _openDaysOff,
+            icon: const Icon(Icons.event_busy_outlined),
+          ),
+        ],
+      ),
+      body: FutureBuilder<_TimetableData>(
+        future: _dataFuture,
+        builder:
+            (BuildContext context, AsyncSnapshot<_TimetableData> snapshot) {
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (snapshot.hasError) {
+                return _buildError(snapshot.error!);
+              }
+              final _TimetableData? data = snapshot.data;
+              if (data == null) {
+                return _buildError(
+                  StateError('Timetable could not be loaded.'),
+                );
+              }
+              return _buildTimetable(data);
+            },
+      ),
+    );
+  }
+
+  Widget _buildTimetable(_TimetableData data) {
+    final List<ClassSlot> slots = data.slots
+        .where((ClassSlot slot) => slot.weekday == _weekday)
+        .toList();
+    return Column(
+      children: [
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            children: [
+              for (int day = DateTime.monday; day <= DateTime.sunday; day++)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 3),
+                  child: ChoiceChip(
+                    label: Text(_weekdayShortName(day)),
+                    selected: _weekday == day,
+                    onSelected: (bool selected) {
+                      if (selected) {
+                        setState(() {
+                          _weekday = day;
+                        });
+                      }
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: slots.isEmpty
+              ? Center(
+                  child: Text(
+                    'No classes scheduled for ${_weekdayName(_weekday)}.',
+                  ),
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
+                  itemCount: slots.length,
+                  itemBuilder: (BuildContext context, int index) {
+                    final ClassSlot slot = slots[index];
+                    final Course? course = data.coursesById[slot.courseId];
+                    if (course == null) {
+                      throw StateError(
+                        'Class slot ${slot.id} has no active course.',
+                      );
+                    }
+                    final String room = slot.room ?? course.room ?? '';
+                    final String roomSuffix = room.isEmpty ? '' : ' · $room';
+                    return Card(
+                      child: ListTile(
+                        leading: CircleAvatar(
+                          backgroundColor: Color(course.color),
+                          child: const Icon(
+                            Icons.schedule,
+                            color: Colors.white,
+                          ),
+                        ),
+                        title: Text(course.displayName),
+                        subtitle: Text(
+                          '${slot.startTime}–${slot.endTime}'
+                          '$roomSuffix'
+                          ' · ${slot.kind}',
+                        ),
+                        trailing: Text(
+                          slot.source == sourceImport ? 'imported' : 'manual',
+                          style: Theme.of(context).textTheme.labelSmall,
+                        ),
+                        onTap: () => _openCourse(course),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildError(Object error) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Timetable could not be loaded.'),
+            const SizedBox(height: 8),
+            Text('$error', textAlign: TextAlign.center),
+            const SizedBox(height: 16),
+            FilledButton(
+              onPressed: () {
+                setState(() {
+                  _dataFuture = _loadTimetable();
+                });
+              },
+              child: const Text('Try again'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _weekdayName(int day) {
+    const List<String> names = [
+      'Monday',
+      'Tuesday',
+      'Wednesday',
+      'Thursday',
+      'Friday',
+      'Saturday',
+      'Sunday',
+    ];
+    return names[day - 1];
+  }
+
+  String _weekdayShortName(int day) {
+    const List<String> names = [
+      'Mon',
+      'Tue',
+      'Wed',
+      'Thu',
+      'Fri',
+      'Sat',
+      'Sun',
+    ];
+    return names[day - 1];
+  }
+}
+
+class _TimetableData {
+  final Map<int, Course> coursesById;
+  final List<ClassSlot> slots;
+
+  const _TimetableData({required this.coursesById, required this.slots});
+}

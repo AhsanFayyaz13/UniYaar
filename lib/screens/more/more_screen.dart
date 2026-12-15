@@ -1,9 +1,8 @@
-// More tab: links to Timetable, Bus, Classroom, Settings, Privacy (SPEC §4 navigation).
-// Placeholder from Phase 0; the real screen is built in a later step (SPEC §17).
+// More tab: links to the weekly timetable and future features.
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../widgets/empty_state.dart';
+import '../timetable/timetable_screen.dart';
 
 class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});
@@ -12,10 +11,30 @@ class MoreScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('More')),
-      body: const EmptyState(
-        icon: Icons.more_horiz,
-        title: 'More',
-        message: 'Timetable, Bus, Google Classroom, Settings and Privacy will show here.',
+      body: ListView(
+        children: [
+          ListTile(
+            leading: const Icon(Icons.calendar_month_outlined),
+            title: const Text('Timetable'),
+            subtitle: const Text('Weekly class times and days off.'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (BuildContext context) => const TimetableScreen(),
+                ),
+              );
+            },
+          ),
+          const Divider(),
+          const ListTile(
+            leading: Icon(Icons.more_horiz),
+            title: Text('More features'),
+            subtitle: Text(
+              'Bus, Google Classroom, Settings and Privacy will be available in later steps.',
+            ),
+          ),
+        ],
       ),
     );
   }
