@@ -6,6 +6,7 @@ import '../db/app_database.dart';
 import '../logic/attendance.dart';
 import '../logic/schedule.dart';
 import '../models/attendance_record.dart';
+import '../models/class_slot.dart';
 import '../models/course.dart';
 import '../utils/constants.dart';
 import 'settings_repo.dart';
@@ -103,6 +104,106 @@ class AttendanceRepo {
       whereArgs: [calendarDateKey(rangeStart), calendarDateKey(rangeEnd)],
     );
     return rows.map(AttendanceRecord.fromMap).toList();
+  }
+
+  /// Saves finished, unmarked classes as auto-present without replacing a mark.
+  Future<int> materializeAutoPresent(DateTime now) async {
+    final String? mode = await _settingsRepo.getString(
+      SettingsKeys.attendanceMode,
+    );
+    if (mode == attendanceModeAsk) {
+      return 0;
+    }
+    if (mode != attendanceModeAuto) {
+      throw StateError('The attendance mode is missing or invalid.');
+    }
+
+    final String? autoPresentValue = await _settingsRepo.getString(
+      SettingsKeys.autoPresentSince,
+    );
+    final DateTime? autoPresentSince = autoPresentValue == null
+        ? null
+        : DateTime.tryParse(autoPresentValue);
+    if (autoPresentSince == null) {
+      throw StateError('The Auto-present start date is missing or invalid.');
+    }
+
+    final String? semesterStartValue = await _settingsRepo.getString(
+      SettingsKeys.semesterStart,
+    );
+    final String? semesterEndValue = await _settingsRepo.getString(
+      SettingsKeys.semesterEnd,
+    );
+    final DateTime? semesterStart = semesterStartValue == null
+        ? null
+        : DateTime.tryParse(semesterStartValue);
+    final DateTime? semesterEnd = semesterEndValue == null
+        ? null
+        : DateTime.tryParse(semesterEndValue);
+    if (semesterStart == null || semesterEnd == null) {
+      throw StateError('The semester dates are missing or invalid.');
+    }
+
+    final Database db = await _openDb();
+    final List<Map<String, Object?>> slotRows = await db.rawQuery('''
+SELECT class_slots.*
+FROM class_slots
+INNER JOIN courses ON courses.id = class_slots.course_id
+WHERE courses.archived = 0
+''');
+    final List<ClassSlot> slots = slotRows.map(ClassSlot.fromMap).toList();
+    final String rangeStart = calendarDateKey(autoPresentSince);
+    final String rangeEnd = calendarDateKey(now);
+    final List<AttendanceRecord> attendance = (await db.query(
+      'attendance',
+      where: 'date >= ? AND date <= ?',
+      whereArgs: [rangeStart, rangeEnd],
+    )).map(AttendanceRecord.fromMap).toList();
+    final Set<String> daysOff = (await db.query(
+      'days_off',
+      columns: ['date'],
+      where: 'date >= ? AND date <= ?',
+      whereArgs: [rangeStart, rangeEnd],
+    )).map((Map<String, Object?> row) => row['date'] as String).toSet();
+
+    final List<ClassOccurrence> occurrences = scheduleAutoPresentOccurrences(
+      slots: slots,
+      autoPresentSince: autoPresentSince,
+      now: now,
+      semesterStart: semesterStart,
+      semesterEnd: semesterEnd,
+      daysOff: daysOff,
+      attendance: attendance,
+    );
+    if (occurrences.isEmpty) {
+      return 0;
+    }
+
+    try {
+      return await db.transaction<int>((Transaction transaction) async {
+        int inserted = 0;
+        for (final ClassOccurrence occurrence in occurrences) {
+          final AttendanceRecord record = AttendanceRecord(
+            courseId: occurrence.slot.courseId,
+            slotId: occurrence.slot.id,
+            date: calendarDateKey(occurrence.date),
+            status: 'present',
+            source: sourceAuto,
+          );
+          final int rowId = await transaction.insert(
+            'attendance',
+            record.toMap(),
+            conflictAlgorithm: ConflictAlgorithm.ignore,
+          );
+          if (rowId != 0) {
+            inserted++;
+          }
+        }
+        return inserted;
+      });
+    } on DatabaseException catch (error) {
+      throw AttendanceStorageException(error);
+    }
   }
 
   /// Saves a manual or notification mark for a real class occurrence.

@@ -2,6 +2,7 @@
 
 import '../models/attendance_record.dart';
 import '../models/class_slot.dart';
+import '../utils/constants.dart';
 
 class ClassOccurrence {
   final ClassSlot slot;
@@ -116,6 +117,54 @@ List<ClassOccurrence> scheduleOccurrences({
     return a.slot.courseId.compareTo(b.slot.courseId);
   });
   return occurrences;
+}
+
+/// Finds finished, unmarked lecture and lab occurrences for Auto-present (§6.10).
+/// For example, a 13:45–14:40 class is selected at 14:40, but not at 14:39.
+List<ClassOccurrence> scheduleAutoPresentOccurrences({
+  required List<ClassSlot> slots,
+  required DateTime autoPresentSince,
+  required DateTime now,
+  required DateTime semesterStart,
+  required DateTime semesterEnd,
+  Set<String> daysOff = const <String>{},
+  List<AttendanceRecord> attendance = const <AttendanceRecord>[],
+}) {
+  final Set<String> markedOccurrences = {};
+  for (final AttendanceRecord record in attendance) {
+    final int? slotId = record.slotId;
+    if (slotId != null) {
+      markedOccurrences.add(
+        attendanceOccurrenceKey(record.courseId, slotId, record.date),
+      );
+    }
+  }
+
+  final List<ClassOccurrence> occurrences = scheduleOccurrences(
+    slots: slots,
+    rangeStart: autoPresentSince,
+    rangeEnd: now,
+    semesterStart: semesterStart,
+    semesterEnd: semesterEnd,
+    daysOff: daysOff,
+    attendance: attendance,
+    includeCancelled: true,
+  );
+  return occurrences.where((ClassOccurrence occurrence) {
+    final int? slotId = occurrence.slot.id;
+    if (slotId == null || occurrence.slot.kind == slotKindEvent) {
+      return false;
+    }
+    if (occurrence.endsAt.isAfter(now)) {
+      return false;
+    }
+    final String key = attendanceOccurrenceKey(
+      occurrence.slot.courseId,
+      slotId,
+      calendarDateKey(occurrence.date),
+    );
+    return !markedOccurrences.contains(key);
+  }).toList();
 }
 
 /// Removes the time component so ranges use inclusive calendar dates.

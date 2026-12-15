@@ -90,4 +90,56 @@ void main() {
       expect(occurrences, hasLength(1));
     },
   );
+
+  test('Selects finished, unmarked non-event classes for Auto-present', () {
+    final List<ClassOccurrence> occurrences = scheduleAutoPresentOccurrences(
+      slots: [
+        mondaySlot,
+        const ClassSlot(
+          id: 2,
+          courseId: 7,
+          weekday: DateTime.monday,
+          startTime: '12:00',
+          endTime: '13:00',
+          kind: 'event',
+        ),
+        const ClassSlot(
+          id: 3,
+          courseId: 7,
+          weekday: DateTime.monday,
+          startTime: '15:00',
+          endTime: '16:00',
+        ),
+      ],
+      autoPresentSince: DateTime(2026, 9, 14),
+      now: DateTime(2026, 9, 14, 14, 40),
+      semesterStart: semesterStart,
+      semesterEnd: semesterEnd,
+    );
+
+    expect(occurrences, hasLength(1));
+    expect(occurrences.single.slot.id, 1);
+    expect(occurrences.single.endsAt, DateTime(2026, 9, 14, 14, 40));
+  });
+
+  test('Skips cancelled classes, days off and dates before Auto-present', () {
+    final List<ClassOccurrence> occurrences = scheduleAutoPresentOccurrences(
+      slots: [mondaySlot],
+      autoPresentSince: DateTime(2026, 9, 21),
+      now: DateTime(2026, 9, 28, 17),
+      semesterStart: semesterStart,
+      semesterEnd: semesterEnd,
+      daysOff: {'2026-09-28'},
+      attendance: const [
+        AttendanceRecord(
+          courseId: 7,
+          slotId: 1,
+          date: '2026-09-21',
+          status: 'cancelled',
+        ),
+      ],
+    );
+
+    expect(occurrences, isEmpty);
+  });
 }

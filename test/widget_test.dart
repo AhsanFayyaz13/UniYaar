@@ -98,6 +98,16 @@ void main() {
           startsAt: date.add(const Duration(hours: 13, minutes: 45)),
           endsAt: date.add(const Duration(hours: 14, minutes: 40)),
         ),
+        attendance: AttendanceRecord(
+          courseId: 7,
+          slotId: 12,
+          date:
+              '${date.year.toString().padLeft(4, '0')}-'
+              '${date.month.toString().padLeft(2, '0')}-'
+              '${date.day.toString().padLeft(2, '0')}',
+          status: 'present',
+          source: 'auto',
+        ),
       ),
     ];
     attendanceRepo.meters = [
@@ -132,6 +142,8 @@ void main() {
 
     expect(find.text('75.0%'), findsOneWidget);
     expect(find.text('Short: attend the next 1'), findsOneWidget);
+    expect(find.text('✓ Present (auto)'), findsOneWidget);
+    expect(attendanceRepo.calls, containsAllInOrder(['materialize', 'meters']));
     expect(find.text('Present'), findsOneWidget);
     expect(find.text('Absent'), findsOneWidget);
     expect(find.text('Cancelled'), findsOneWidget);
@@ -183,9 +195,19 @@ class _FakeAttendanceRepo extends AttendanceRepo {
 
   List<CourseAttendance> meters = [];
   AttendanceRecord? saved;
+  final List<String> calls = [];
 
   @override
-  Future<List<CourseAttendance>> getCourseMeters() async => meters;
+  Future<int> materializeAutoPresent(DateTime now) async {
+    calls.add('materialize');
+    return 0;
+  }
+
+  @override
+  Future<List<CourseAttendance>> getCourseMeters() async {
+    calls.add('meters');
+    return meters;
+  }
 
   @override
   Future<List<AttendanceRecord>> getRecords({

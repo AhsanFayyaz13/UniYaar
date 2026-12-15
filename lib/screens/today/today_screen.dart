@@ -66,6 +66,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
     final NotificationService notificationService = _notificationService!;
     final TimetableRepo timetableRepo = _timetableRepo!;
     final AttendanceRepo attendanceRepo = _attendanceRepo!;
+    await attendanceRepo.materializeAutoPresent(now);
     await notificationService.initialize();
     await notificationService.rescheduleAll(now: now);
     final DaySchedule schedule = await timetableRepo.getDaySchedule(now);
