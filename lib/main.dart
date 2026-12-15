@@ -1,28 +1,19 @@
-// App entry point: opens the database, registers providers and shows the
-// home shell with the bottom NavigationBar (SPEC §8).
-// Later phases add here: timezone + notifications init (with the background
-// handler) and the "setup done?" check that opens the setup wizard.
+// App entry point: registers shared repositories and routes first launch
+// through setup before showing the home shell (SPEC §8).
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import 'db/app_database.dart';
+import 'repositories/attendance_repo.dart';
+import 'repositories/timetable_repo.dart';
 import 'repositories/settings_repo.dart';
-import 'screens/home_shell.dart';
+import 'services/notification_service.dart';
+import 'screens/setup/app_startup_gate.dart';
 import 'utils/constants.dart';
 import 'utils/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-
-  // Open the database once at start, so the tables exist before any screen loads.
-  // A failure here must not crash the app (SPEC §13 reliability).
-  try {
-    await AppDatabase.instance();
-  } catch (error) {
-    debugPrint('Could not open the database: $error');
-  }
-
   runApp(const UniYaarApp());
 }
 
@@ -35,12 +26,27 @@ class UniYaarApp extends StatelessWidget {
       providers: [
         // Repositories are shared; ChangeNotifier providers are added per feature.
         Provider<SettingsRepo>(create: (_) => SettingsRepo()),
+        Provider<TimetableRepo>(
+          create: (BuildContext context) =>
+              TimetableRepo(settingsRepo: context.read<SettingsRepo>()),
+        ),
+        Provider<AttendanceRepo>(
+          create: (BuildContext context) =>
+              AttendanceRepo(settingsRepo: context.read<SettingsRepo>()),
+        ),
+        Provider<NotificationService>(
+          create: (BuildContext context) => NotificationService(
+            settingsRepo: context.read<SettingsRepo>(),
+            timetableRepo: context.read<TimetableRepo>(),
+            attendanceRepo: context.read<AttendanceRepo>(),
+          ),
+        ),
       ],
       child: MaterialApp(
         title: appName,
         debugShowCheckedModeBanner: false,
         theme: buildAppTheme(),
-        home: const HomeShell(),
+        home: const AppStartupGate(),
       ),
     );
   }

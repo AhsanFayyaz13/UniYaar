@@ -1,22 +1,473 @@
-// Today tab: the day at a glance (US-6, SPEC §4 screen 2).
-// Placeholder from Phase 0; the real screen is built in a later step (SPEC §17).
+// Today tab: today's date, semester week and scheduled classes (US-6).
 
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
-import '../../widgets/empty_state.dart';
+import '../../logic/attendance.dart';
+import '../../logic/semester.dart';
+import '../../models/attendance_record.dart';
+import '../../repositories/attendance_repo.dart';
+import '../../repositories/timetable_repo.dart';
+import '../../services/notification_service.dart';
+import '../../utils/constants.dart';
+import '../../utils/theme.dart';
 
-class TodayScreen extends StatelessWidget {
+class TodayScreen extends StatefulWidget {
   const TodayScreen({super.key});
+
+  @override
+  State<TodayScreen> createState() => _TodayScreenState();
+}
+
+class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
+  TimetableRepo? _timetableRepo;
+  AttendanceRepo? _attendanceRepo;
+  NotificationService? _notificationService;
+  Future<_TodaySummary>? _todaySummary;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_todaySummary == null) {
+      _timetableRepo = Provider.of<TimetableRepo>(context, listen: false);
+      _attendanceRepo = Provider.of<AttendanceRepo>(context, listen: false);
+      _notificationService = Provider.of<NotificationService>(
+        context,
+        listen: false,
+      );
+      _todaySummary = _loadToday();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      setState(() {
+        _todaySummary = _loadToday();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  Future<_TodaySummary> _loadToday() async {
+    final DateTime now = DateTime.now();
+    final NotificationService notificationService = _notificationService!;
+    final TimetableRepo timetableRepo = _timetableRepo!;
+    final AttendanceRepo attendanceRepo = _attendanceRepo!;
+    await notificationService.initialize();
+    await notificationService.rescheduleAll(now: now);
+    final DaySchedule schedule = await timetableRepo.getDaySchedule(now);
+    final List<CourseAttendance> meters = await attendanceRepo
+        .getCourseMeters();
+    return _TodaySummary(now: now, schedule: schedule, meters: meters);
+  }
+
+  void _refresh() {
+    setState(() {
+      _todaySummary = _loadToday();
+    });
+  }
+
+  Future<void> _markAttendance(
+    ScheduledClass scheduledClass,
+    String status,
+  ) async {
+    final int? slotId = scheduledClass.occurrence.slot.id;
+    final int? courseId = scheduledClass.course.id;
+    if (slotId == null || courseId == null) {
+      throw StateError('Attendance requires saved course and class IDs.');
+    }
+    try {
+      await _attendanceRepo!.markOccurrence(
+        courseId: courseId,
+        slotId: slotId,
+        date: scheduledClass.occurrence.date,
+        status: status,
+      );
+      if (mounted) {
+        _refresh();
+      }
+    } on AttendanceStorageException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Couldn't save attendance. Try again.")),
+        );
+      }
+      debugPrint('Attendance save failed: $error');
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Today')),
-      body: const EmptyState(
-        icon: Icons.today_outlined,
-        title: 'Today',
-        message: 'Your classes, tasks and bus for today will show here.',
+      appBar: AppBar(
+        title: const Text('Today'),
+        actions: [
+          IconButton(
+            tooltip: 'Refresh today and reminders',
+            onPressed: _refresh,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: FutureBuilder<_TodaySummary>(
+        future: _todaySummary,
+        builder: (BuildContext context, AsyncSnapshot<_TodaySummary> snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return _buildError(context, snapshot.error!);
+          }
+          final _TodaySummary? summary = snapshot.data;
+          if (summary == null) {
+            return _buildError(
+              context,
+              StateError('Today could not be loaded.'),
+            );
+          }
+          return _buildSummary(context, summary);
+        },
       ),
     );
   }
+
+  Widget _buildError(BuildContext context, Object error) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.error_outline, size: 40),
+            const SizedBox(height: 12),
+            const Text('Today could not be loaded.'),
+            const SizedBox(height: 8),
+            Text('$error', textAlign: TextAlign.center),
+            const SizedBox(height: 16),
+            FilledButton(onPressed: _refresh, child: const Text('Try again')),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSummary(BuildContext context, _TodaySummary summary) {
+    final String date = DateFormat('EEE, d MMM').format(summary.now);
+    final int week = semesterWeekNumber(
+      summary.now,
+      summary.schedule.semesterStart,
+    );
+    final int totalWeeks = semesterWeekCount(
+      summary.schedule.semesterStart,
+      summary.schedule.semesterEnd,
+    );
+    final ScheduledClass? nextClass = _findNextClass(summary);
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      children: [
+        Text(
+          '$date · Week $week of $totalWeeks',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        const SizedBox(height: 16),
+        _buildNextClassCard(context, nextClass, summary.now),
+        const SizedBox(height: 20),
+        Text("Today's classes", style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 8),
+        if (summary.schedule.classes.isEmpty)
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(20),
+              child: Text('No classes scheduled today.'),
+            ),
+          )
+        else
+          for (final ScheduledClass scheduledClass in summary.schedule.classes)
+            _buildClassCard(context, scheduledClass, summary.now),
+        if (summary.meters.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          Text('Attendance', style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 8),
+          for (final CourseAttendance courseAttendance in summary.meters)
+            _buildAttendanceCard(context, courseAttendance),
+        ],
+      ],
+    );
+  }
+
+  ScheduledClass? _findNextClass(_TodaySummary summary) {
+    for (final ScheduledClass scheduledClass in summary.schedule.classes) {
+      if (scheduledClass.attendance?.status != 'cancelled' &&
+          summary.now.isBefore(scheduledClass.occurrence.endsAt)) {
+        return scheduledClass;
+      }
+    }
+    return null;
+  }
+
+  Widget _buildNextClassCard(
+    BuildContext context,
+    ScheduledClass? scheduledClass,
+    DateTime now,
+  ) {
+    String message;
+    if (scheduledClass == null) {
+      message = 'No more classes today.';
+    } else {
+      final DateTime start = scheduledClass.occurrence.startsAt;
+      final DateTime end = scheduledClass.occurrence.endsAt;
+      final bool inProgress = !now.isBefore(start) && now.isBefore(end);
+      final String status = inProgress
+          ? 'Now'
+          : 'in ${_minutesUntil(start, now)} min';
+      final String room = scheduledClass.room == null
+          ? ''
+          : ' · ${scheduledClass.room}';
+      message =
+          '${scheduledClass.displayName} · $status · '
+          '${_time(start)}–${_time(end)}$room';
+    }
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Next class', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 8),
+            Text(message, style: Theme.of(context).textTheme.titleLarge),
+            if (scheduledClass?.teacher != null) ...[
+              const SizedBox(height: 4),
+              Text(scheduledClass!.teacher!),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildClassCard(
+    BuildContext context,
+    ScheduledClass scheduledClass,
+    DateTime now,
+  ) {
+    final AttendanceRecord? attendance = scheduledClass.attendance;
+    final ClassStatus status = _statusFor(scheduledClass, now);
+    final Color statusColor = attendance?.status == 'cancelled'
+        ? AppColors.danger
+        : switch (status) {
+            ClassStatus.now => AppColors.seed,
+            ClassStatus.finished => Theme.of(context).colorScheme.outline,
+            ClassStatus.upcoming => AppColors.success,
+          };
+    final String room = scheduledClass.room == null
+        ? ''
+        : ' · ${scheduledClass.room}';
+    final String teacher = scheduledClass.teacher == null
+        ? ''
+        : ' · ${scheduledClass.teacher}';
+
+    final String attendanceLabel = _attendanceLabel(attendance);
+
+    return Card(
+      child: Column(
+        children: [
+          ListTile(
+            leading: Container(
+              width: 5,
+              height: 48,
+              decoration: BoxDecoration(
+                color: Color(scheduledClass.course.color),
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
+            title: Text(scheduledClass.displayName),
+            subtitle: Text(
+              '${_time(scheduledClass.occurrence.startsAt)}–'
+              '${_time(scheduledClass.occurrence.endsAt)}$room$teacher',
+            ),
+            trailing: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  attendance?.status == 'cancelled'
+                      ? 'Cancelled'
+                      : status.label,
+                  style: TextStyle(color: statusColor),
+                ),
+                if (scheduledClass.occurrence.slot.source == sourceImport)
+                  const Text('imported', style: TextStyle(fontSize: 11)),
+                if (attendance?.source == sourceAuto)
+                  const Text('auto', style: TextStyle(fontSize: 11)),
+              ],
+            ),
+          ),
+          if (attendance != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 16, right: 16, bottom: 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(attendanceLabel),
+              ),
+            ),
+          if (scheduledClass.occurrence.slot.kind != slotKindEvent)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+              child: Wrap(
+                spacing: 4,
+                children: [
+                  TextButton(
+                    onPressed: () => _markAttendance(scheduledClass, 'present'),
+                    child: const Text('Present'),
+                  ),
+                  TextButton(
+                    onPressed: () => _markAttendance(scheduledClass, 'absent'),
+                    child: const Text('Absent'),
+                  ),
+                  TextButton(
+                    onPressed: () =>
+                        _markAttendance(scheduledClass, 'cancelled'),
+                    child: const Text('Cancelled'),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAttendanceCard(
+    BuildContext context,
+    CourseAttendance courseAttendance,
+  ) {
+    final AttendanceMeter meter = courseAttendance.meter;
+    final Color statusColor;
+    final String statusText;
+    if (meter.held == 0) {
+      statusColor = Theme.of(context).colorScheme.outline;
+      statusText = 'No classes yet';
+    } else if (meter.isOkay) {
+      final int? canMiss = meter.canMiss;
+      if (canMiss == null) {
+        throw StateError('A successful attendance meter is missing canMiss.');
+      }
+      statusColor = canMiss >= 2 ? AppColors.success : AppColors.warning;
+      statusText = 'You can miss $canMiss more';
+    } else {
+      final int? mustAttend = meter.mustAttend;
+      if (mustAttend == null) {
+        throw StateError('A short attendance meter is missing mustAttend.');
+      }
+      statusColor = AppColors.danger;
+      statusText = 'Short: attend the next $mustAttend';
+    }
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    courseAttendance.course.displayName,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                if (meter.percent != null)
+                  Text(
+                    '${meter.percent!.toStringAsFixed(1)}%',
+                    style: TextStyle(
+                      color: statusColor,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            if (meter.held > 0)
+              Text('Attended ${meter.attended} of ${meter.held}'),
+            Text(statusText, style: TextStyle(color: statusColor)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _attendanceLabel(AttendanceRecord? attendance) {
+    if (attendance == null) {
+      return '';
+    }
+    if (attendance.source == sourceAuto && attendance.status == 'present') {
+      return '✓ Present (auto)';
+    }
+    return switch (attendance.status) {
+      'present' => 'Present',
+      'absent' => 'Absent',
+      'cancelled' => 'Cancelled',
+      _ => throw StateError('The attendance record has an invalid status.'),
+    };
+  }
+
+  ClassStatus _statusFor(ScheduledClass scheduledClass, DateTime now) {
+    if (!now.isBefore(scheduledClass.occurrence.endsAt)) {
+      return ClassStatus.finished;
+    }
+    if (!now.isBefore(scheduledClass.occurrence.startsAt)) {
+      return ClassStatus.now;
+    }
+    return ClassStatus.upcoming;
+  }
+
+  String _time(DateTime value) {
+    return '${value.hour.toString().padLeft(2, '0')}:'
+        '${value.minute.toString().padLeft(2, '0')}';
+  }
+
+  int _minutesUntil(DateTime time, DateTime now) {
+    final int seconds = time.difference(now).inSeconds;
+    return (seconds + 59) ~/ 60;
+  }
+}
+
+enum ClassStatus {
+  upcoming('Upcoming'),
+  now('Now'),
+  finished('Finished');
+
+  final String label;
+
+  const ClassStatus(this.label);
+}
+
+class _TodaySummary {
+  final DateTime now;
+  final DaySchedule schedule;
+  final List<CourseAttendance> meters;
+
+  const _TodaySummary({
+    required this.now,
+    required this.schedule,
+    required this.meters,
+  });
 }

@@ -2,22 +2,214 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
+import 'package:uniyaar/models/attendance_record.dart';
+import 'package:uniyaar/logic/attendance.dart';
+import 'package:uniyaar/logic/schedule.dart';
+import 'package:uniyaar/models/class_slot.dart';
+import 'package:uniyaar/models/course.dart';
+import 'package:uniyaar/repositories/attendance_repo.dart';
+import 'package:uniyaar/repositories/settings_repo.dart';
+import 'package:uniyaar/repositories/timetable_repo.dart';
 import 'package:uniyaar/screens/home_shell.dart';
+import 'package:uniyaar/services/notification_service.dart';
 import 'package:uniyaar/utils/theme.dart';
 
 void main() {
-  testWidgets('Home shell shows the 5 tabs and switches between them', (WidgetTester tester) async {
-    await tester.pumpWidget(MaterialApp(theme: buildAppTheme(), home: const HomeShell()));
+  testWidgets('Home shell shows the 5 tabs and switches between them', (
+    WidgetTester tester,
+  ) async {
+    final SettingsRepo settingsRepo = SettingsRepo();
+    final _FakeTimetableRepo timetableRepo = _FakeTimetableRepo(settingsRepo);
+    final _FakeAttendanceRepo attendanceRepo = _FakeAttendanceRepo(
+      settingsRepo,
+    );
+    final NotificationService notificationService = _FakeNotificationService(
+      settingsRepo,
+      timetableRepo,
+      attendanceRepo,
+    );
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          Provider<SettingsRepo>.value(value: settingsRepo),
+          Provider<TimetableRepo>.value(value: timetableRepo),
+          Provider<AttendanceRepo>.value(value: attendanceRepo),
+          Provider<NotificationService>.value(value: notificationService),
+        ],
+        child: MaterialApp(theme: buildAppTheme(), home: const HomeShell()),
+      ),
+    );
+    await tester.pumpAndSettle();
 
     expect(find.byType(NavigationBar), findsOneWidget);
-    for (final String label in ['Today', 'Courses', 'Tasks', 'Grades', 'More']) {
+    expect(find.text('No classes scheduled today.'), findsOneWidget);
+    for (final String label in [
+      'Today',
+      'Courses',
+      'Tasks',
+      'Grades',
+      'More',
+    ]) {
       expect(find.widgetWithText(NavigationDestination, label), findsOneWidget);
     }
 
     // Tap Grades: the Grades screen's message becomes visible.
     await tester.tap(find.widgetWithText(NavigationDestination, 'Grades'));
     await tester.pumpAndSettle();
-    expect(find.text('Your marks, GPA and CGPA will show here.'), findsOneWidget);
+    expect(
+      find.text('Your marks, GPA and CGPA will show here.'),
+      findsOneWidget,
+    );
   });
+
+  testWidgets('Today shows the meter and saves a manual attendance action', (
+    WidgetTester tester,
+  ) async {
+    final SettingsRepo settingsRepo = SettingsRepo();
+    final _FakeTimetableRepo timetableRepo = _FakeTimetableRepo(settingsRepo);
+    final _FakeAttendanceRepo attendanceRepo = _FakeAttendanceRepo(
+      settingsRepo,
+    );
+    final Course course = const Course(
+      id: 7,
+      name: 'Parallel and Distributed Computing',
+      shortName: 'PDC',
+      creditHours: 3,
+      color: 0xFF4F46E5,
+    );
+    final DateTime now = DateTime.now();
+    final DateTime date = DateTime(now.year, now.month, now.day);
+    final ClassSlot slot = ClassSlot(
+      id: 12,
+      courseId: 7,
+      weekday: date.weekday,
+      startTime: '13:45',
+      endTime: '14:40',
+      source: 'import',
+    );
+    timetableRepo.classes = [
+      ScheduledClass(
+        course: course,
+        occurrence: ClassOccurrence(
+          slot: slot,
+          date: date,
+          startsAt: date.add(const Duration(hours: 13, minutes: 45)),
+          endsAt: date.add(const Duration(hours: 14, minutes: 40)),
+        ),
+      ),
+    ];
+    attendanceRepo.meters = [
+      CourseAttendance(
+        course: course,
+        meter: calculateAttendance(
+          attended: 3,
+          held: 4,
+          threshold: 0.75,
+          strict: true,
+        ),
+      ),
+    ];
+    final NotificationService notificationService = _FakeNotificationService(
+      settingsRepo,
+      timetableRepo,
+      attendanceRepo,
+    );
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          Provider<SettingsRepo>.value(value: settingsRepo),
+          Provider<TimetableRepo>.value(value: timetableRepo),
+          Provider<AttendanceRepo>.value(value: attendanceRepo),
+          Provider<NotificationService>.value(value: notificationService),
+        ],
+        child: MaterialApp(theme: buildAppTheme(), home: const HomeShell()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('75.0%'), findsOneWidget);
+    expect(find.text('Short: attend the next 1'), findsOneWidget);
+    expect(find.text('Present'), findsOneWidget);
+    expect(find.text('Absent'), findsOneWidget);
+    expect(find.text('Cancelled'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(TextButton, 'Absent'));
+    await tester.pumpAndSettle();
+    expect(attendanceRepo.saved?.status, 'absent');
+    expect(attendanceRepo.saved?.source, 'manual');
+  });
+}
+
+class _FakeTimetableRepo extends TimetableRepo {
+  _FakeTimetableRepo(SettingsRepo settingsRepo)
+    : super(settingsRepo: settingsRepo);
+
+  List<ScheduledClass> classes = [];
+
+  @override
+  Future<DaySchedule> getDaySchedule(DateTime day) async {
+    return DaySchedule(
+      semesterStart: DateTime(2026, 9, 14),
+      semesterEnd: DateTime(2027, 1, 22),
+      classes: classes,
+    );
+  }
+}
+
+class _FakeNotificationService extends NotificationService {
+  _FakeNotificationService(
+    SettingsRepo settingsRepo,
+    TimetableRepo timetableRepo,
+    AttendanceRepo attendanceRepo,
+  ) : super(
+        settingsRepo: settingsRepo,
+        timetableRepo: timetableRepo,
+        attendanceRepo: attendanceRepo,
+      );
+
+  @override
+  Future<void> initialize() async {}
+
+  @override
+  Future<void> rescheduleAll({DateTime? now}) async {}
+}
+
+class _FakeAttendanceRepo extends AttendanceRepo {
+  _FakeAttendanceRepo(SettingsRepo settingsRepo)
+    : super(settingsRepo: settingsRepo);
+
+  List<CourseAttendance> meters = [];
+  AttendanceRecord? saved;
+
+  @override
+  Future<List<CourseAttendance>> getCourseMeters() async => meters;
+
+  @override
+  Future<List<AttendanceRecord>> getRecords({
+    required DateTime rangeStart,
+    required DateTime rangeEnd,
+  }) async => [];
+
+  @override
+  Future<void> markOccurrence({
+    required int courseId,
+    required int slotId,
+    required DateTime date,
+    required String status,
+    String source = 'manual',
+  }) async {
+    saved = AttendanceRecord(
+      courseId: courseId,
+      slotId: slotId,
+      date:
+          '${date.year.toString().padLeft(4, '0')}-'
+          '${date.month.toString().padLeft(2, '0')}-'
+          '${date.day.toString().padLeft(2, '0')}',
+      status: status,
+      source: source,
+    );
+  }
 }
