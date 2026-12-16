@@ -5,9 +5,15 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'package:uniyaar/models/course.dart';
+import 'package:uniyaar/logic/bus_schedule.dart';
+import 'package:uniyaar/repositories/attendance_repo.dart';
+import 'package:uniyaar/repositories/bus_route_repo.dart';
 import 'package:uniyaar/repositories/course_repo.dart';
+import 'package:uniyaar/repositories/settings_repo.dart';
 import 'package:uniyaar/repositories/timetable_editor_repo.dart';
 import 'package:uniyaar/screens/home_shell.dart';
+import 'package:uniyaar/services/bus_schedule_service.dart';
+import 'package:uniyaar/services/notification_service.dart';
 import 'package:uniyaar/utils/theme.dart';
 
 void main() {
@@ -19,6 +25,10 @@ void main() {
         providers: [
           Provider<CourseRepo>.value(value: _FakeCourseRepo()),
           Provider<TimetableEditorRepo>.value(value: TimetableEditorRepo()),
+          Provider<BusScheduleService>.value(value: _FakeBusScheduleService()),
+          Provider<NotificationService>.value(
+            value: _FakeNotificationService(),
+          ),
         ],
         child: MaterialApp(theme: buildAppTheme(), home: const HomeShell()),
       ),
@@ -48,4 +58,27 @@ void main() {
 class _FakeCourseRepo extends CourseRepo {
   @override
   Future<List<Course>> getCourses() async => [];
+}
+
+class _FakeBusScheduleService extends BusScheduleService {
+  _FakeBusScheduleService()
+    : super(
+        busRouteRepo: BusRouteRepo(),
+        timetableRepo: TimetableEditorRepo(),
+        attendanceRepo: AttendanceRepo(),
+      );
+
+  @override
+  Future<List<BusDayPlan>> loadWeek(DateTime now) async => [];
+}
+
+class _FakeNotificationService extends NotificationService {
+  _FakeNotificationService()
+    : super(
+        busScheduleService: _FakeBusScheduleService(),
+        settingsRepo: SettingsRepo(),
+      );
+
+  @override
+  Future<void> rescheduleAll({DateTime? now}) async {}
 }

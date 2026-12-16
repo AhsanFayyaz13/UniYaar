@@ -1,12 +1,15 @@
 // Shows saved weekly class slots and links to holiday management (US-3, US-5).
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:sqflite/sqflite.dart';
 
 import '../../models/class_slot.dart';
 import '../../models/course.dart';
 import '../../repositories/course_repo.dart';
 import '../../repositories/timetable_editor_repo.dart';
+import '../../services/notification_service.dart';
 import '../../utils/constants.dart';
 import '../courses/course_detail_screen.dart';
 import 'days_off_screen.dart';
@@ -55,6 +58,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
         builder: (BuildContext context) => CourseDetailScreen(course: course),
       ),
     );
+    await _rescheduleBusReminders();
     if (mounted) {
       setState(() {
         _dataFuture = _loadTimetable();
@@ -68,6 +72,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
         builder: (BuildContext context) => const DaysOffScreen(),
       ),
     );
+    await _rescheduleBusReminders();
   }
 
   Future<void> _openImport() async {
@@ -76,10 +81,26 @@ class _TimetableScreenState extends State<TimetableScreen> {
         builder: (BuildContext context) => const TimetableImportScreen(),
       ),
     );
+    await _rescheduleBusReminders();
     if (mounted) {
       setState(() {
         _dataFuture = _loadTimetable();
       });
+    }
+  }
+
+  Future<void> _rescheduleBusReminders() async {
+    try {
+      await context.read<NotificationService>().rescheduleAll();
+    } on DatabaseException catch (error) {
+      debugPrint('Refreshing bus reminders failed: $error');
+      _showMessage('Bus reminders could not be updated.');
+    } on PlatformException catch (error) {
+      debugPrint('Refreshing bus reminders failed: $error');
+      _showMessage('Bus reminders could not be updated.');
+    } on StateError catch (error) {
+      debugPrint('Refreshing bus reminders failed: $error');
+      _showMessage('Bus reminders could not be updated.');
     }
   }
 
@@ -228,6 +249,14 @@ class _TimetableScreenState extends State<TimetableScreen> {
         ),
       ),
     );
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   String _weekdayName(int day) {

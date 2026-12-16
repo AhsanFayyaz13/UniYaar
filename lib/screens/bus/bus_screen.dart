@@ -8,6 +8,10 @@ import 'package:sqflite/sqflite.dart';
 import '../../models/bus_departure.dart';
 import '../../models/bus_route.dart';
 import '../../repositories/bus_route_repo.dart';
+import '../../services/bus_schedule_service.dart';
+import '../../services/notification_service.dart';
+import '../../logic/bus_schedule.dart';
+import '../../widgets/bus_schedule_card.dart';
 import 'bus_import_screen.dart';
 import 'bus_route_form_screen.dart';
 
@@ -20,6 +24,8 @@ class BusScreen extends StatefulWidget {
 
 class _BusScreenState extends State<BusScreen> {
   BusRouteRepo? _repo;
+  BusScheduleService? _scheduleService;
+  NotificationService? _notificationService;
   Future<_BusData>? _dataFuture;
 
   @override
@@ -27,6 +33,14 @@ class _BusScreenState extends State<BusScreen> {
     super.didChangeDependencies();
     if (_dataFuture == null) {
       _repo = Provider.of<BusRouteRepo>(context, listen: false);
+      _scheduleService = Provider.of<BusScheduleService>(
+        context,
+        listen: false,
+      );
+      _notificationService = Provider.of<NotificationService>(
+        context,
+        listen: false,
+      );
       _dataFuture = _loadRoutes();
     }
   }
@@ -41,7 +55,17 @@ class _BusScreenState extends State<BusScreen> {
       }
       departures[id] = await _repo!.getDepartures(id);
     }
-    return _BusData(routes: routes, departures: departures);
+    final List<BusDayPlan> week = await _scheduleService!.loadWeek(
+      DateTime.now(),
+    );
+    final bool notificationsEnabled = await _notificationService!
+        .notificationsEnabled();
+    return _BusData(
+      routes: routes,
+      departures: departures,
+      week: week,
+      notificationsEnabled: notificationsEnabled,
+    );
   }
 
   Future<void> _openForm({BusRoute? route}) async {
@@ -51,9 +75,7 @@ class _BusScreenState extends State<BusScreen> {
       ),
     );
     if (saved == true && mounted) {
-      setState(() {
-        _dataFuture = _loadRoutes();
-      });
+      await _refreshBusData();
     }
   }
 
@@ -64,9 +86,32 @@ class _BusScreenState extends State<BusScreen> {
       ),
     );
     if (imported == true && mounted) {
-      setState(() {
-        _dataFuture = _loadRoutes();
-      });
+      await _refreshBusData();
+    }
+  }
+
+  Future<void> _refreshBusData() async {
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _dataFuture = _loadRoutes();
+    });
+    await _rescheduleAfterChange();
+  }
+
+  Future<void> _rescheduleAfterChange() async {
+    try {
+      await _notificationService!.rescheduleAll();
+    } on DatabaseException catch (error) {
+      debugPrint('Refreshing bus reminders failed: $error');
+      _showMessage('Bus data was saved, but reminders could not be updated.');
+    } on PlatformException catch (error) {
+      debugPrint('Refreshing bus reminders failed: $error');
+      _showMessage('Bus data was saved, but reminders could not be updated.');
+    } on StateError catch (error) {
+      debugPrint('Refreshing bus reminders failed: $error');
+      _showMessage('Bus data was saved, but reminders could not be updated.');
     }
   }
 
@@ -88,9 +133,7 @@ class _BusScreenState extends State<BusScreen> {
         departures,
       );
       if (mounted) {
-        setState(() {
-          _dataFuture = _loadRoutes();
-        });
+        await _refreshBusData();
       }
     } on DatabaseException catch (error) {
       debugPrint('Updating bus route failed: $error');
@@ -135,9 +178,7 @@ class _BusScreenState extends State<BusScreen> {
     try {
       await _repo!.deleteRoute(id);
       if (mounted) {
-        setState(() {
-          _dataFuture = _loadRoutes();
-        });
+        await _refreshBusData();
       }
     } on DatabaseException catch (error) {
       debugPrint('Removing bus route failed: $error');
@@ -174,80 +215,23 @@ class _BusScreenState extends State<BusScreen> {
           if (data == null) {
             return _buildError(StateError('Bus routes could not be loaded.'));
           }
-          if (data.routes.isEmpty) {
-            return const Center(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Text('No bus routes added.'),
-              ),
-            );
-          }
-          return ListView.builder(
+          final bool hasEnabledRoute = data.routes.any(
+            (BusRoute route) => route.enabled,
+          );
+          return ListView(
             padding: const EdgeInsets.only(bottom: 96),
-            itemCount: data.routes.length,
-            itemBuilder: (BuildContext context, int index) {
-              final BusRoute route = data.routes[index];
-              final int routeId = route.id!;
-              final List<BusDeparture> departures =
-                  data.departures[routeId] ?? [];
-              return Card(
-                margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                child: ExpansionTile(
-                  leading: const Icon(Icons.directions_bus_outlined),
-                  title: Text(route.name),
-                  subtitle: Text(
-                    '${route.myStop ?? 'No stop selected'} · '
-                    '${route.travelMinutes} min to campus · '
-                    '${departures.length} departures',
-                  ),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      PopupMenuButton<String>(
-                        tooltip: 'Route actions',
-                        onSelected: (String action) {
-                          if (action == 'edit') {
-                            _openForm(route: route);
-                          } else {
-                            _deleteRoute(route);
-                          }
-                        },
-                        itemBuilder: (BuildContext context) => const [
-                          PopupMenuItem(value: 'edit', child: Text('Edit')),
-                          PopupMenuItem(value: 'delete', child: Text('Remove')),
-                        ],
-                        icon: const Icon(Icons.more_vert),
-                      ),
-                      const Icon(Icons.expand_more),
-                    ],
-                  ),
-                  children: [
-                    SwitchListTile(
-                      title: const Text('Route reminders enabled'),
-                      value: route.enabled,
-                      onChanged: (bool value) =>
-                          _toggleRoute(route, departures, value),
-                    ),
-                    for (final BusDeparture departure in departures)
-                      ListTile(
-                        dense: true,
-                        title: Text(
-                          '${departure.direction == 'to_campus' ? 'To campus' : 'From campus'}'
-                          ' · ${departure.time}',
-                        ),
-                        subtitle: Text(
-                          '${departure.stop} · ${_formatDays(departure.weekdayList)}',
-                        ),
-                      ),
-                    if (departures.isEmpty)
-                      const ListTile(
-                        dense: true,
-                        title: Text('No departures added.'),
-                      ),
-                  ],
+            children: [
+              BusScheduleCard(week: data.week),
+              if (hasEnabledRoute && !data.notificationsEnabled)
+                _buildNotificationPermissionCard(),
+              if (data.routes.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Center(child: Text('No bus routes added.')),
                 ),
-              );
-            },
+              for (final BusRoute route in data.routes)
+                _buildRouteCard(data, route),
+            ],
           );
         },
       ),
@@ -257,6 +241,118 @@ class _BusScreenState extends State<BusScreen> {
         label: const Text('Add route'),
       ),
     );
+  }
+
+  Widget _buildRouteCard(_BusData data, BusRoute route) {
+    final int routeId = route.id!;
+    final List<BusDeparture> departures = data.departures[routeId] ?? [];
+    return Card(
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      child: ExpansionTile(
+        leading: const Icon(Icons.directions_bus_outlined),
+        title: Text(route.name),
+        subtitle: Text(
+          '${route.myStop ?? 'No stop selected'} · '
+          '${route.travelMinutes} min to campus · '
+          '${departures.length} departures',
+        ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            PopupMenuButton<String>(
+              tooltip: 'Route actions',
+              onSelected: (String action) {
+                if (action == 'edit') {
+                  _openForm(route: route);
+                } else {
+                  _deleteRoute(route);
+                }
+              },
+              itemBuilder: (BuildContext context) => const [
+                PopupMenuItem(value: 'edit', child: Text('Edit')),
+                PopupMenuItem(value: 'delete', child: Text('Remove')),
+              ],
+              icon: const Icon(Icons.more_vert),
+            ),
+            const Icon(Icons.expand_more),
+          ],
+        ),
+        children: [
+          SwitchListTile(
+            title: const Text('Route reminders enabled'),
+            value: route.enabled,
+            onChanged: (bool value) => _toggleRoute(route, departures, value),
+          ),
+          for (final BusDeparture departure in departures)
+            ListTile(
+              dense: true,
+              title: Text(
+                '${departure.direction == 'to_campus' ? 'To campus' : 'From campus'}'
+                ' · ${departure.time}',
+              ),
+              subtitle: Text(
+                '${departure.stop} · ${_formatDays(departure.weekdayList)}',
+              ),
+            ),
+          if (departures.isEmpty)
+            const ListTile(dense: true, title: Text('No departures added.')),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNotificationPermissionCard() {
+    return Card(
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      child: ListTile(
+        leading: const Icon(Icons.notifications_off_outlined),
+        title: const Text('Bus reminders are turned off'),
+        trailing: TextButton(
+          onPressed: _requestNotificationPermission,
+          child: const Text('Enable'),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _requestNotificationPermission() async {
+    final bool? explained = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        title: const Text('Allow notifications?'),
+        content: const Text(
+          'UniYaar reminds you before classes, buses and deadlines, and asks after each class whether you attended. Allow notifications so this works.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Not now'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Allow'),
+          ),
+        ],
+      ),
+    );
+    if (explained != true) {
+      return;
+    }
+    try {
+      final bool granted = await _notificationService!
+          .requestNotificationPermission();
+      if (!granted) {
+        _showMessage('Notifications are still turned off.');
+        return;
+      }
+      await _refreshBusData();
+    } on PlatformException catch (error) {
+      debugPrint('Requesting notification permission failed: $error');
+      _showMessage('Could not enable notifications. Try again.');
+    } on StateError catch (error) {
+      debugPrint('Requesting notification permission failed: $error');
+      _showMessage('Could not enable notifications. Try again.');
+    }
   }
 
   Widget _buildError(Object error) {
@@ -312,6 +408,13 @@ class _BusScreenState extends State<BusScreen> {
 class _BusData {
   final List<BusRoute> routes;
   final Map<int, List<BusDeparture>> departures;
+  final List<BusDayPlan> week;
+  final bool notificationsEnabled;
 
-  const _BusData({required this.routes, required this.departures});
+  const _BusData({
+    required this.routes,
+    required this.departures,
+    required this.week,
+    required this.notificationsEnabled,
+  });
 }
