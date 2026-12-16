@@ -1,4 +1,4 @@
-// Picks timetable files and converts workbook sheets to parser-ready grids.
+// Picks import files and converts workbook sheets to parser-ready grids.
 
 import 'dart:convert';
 import 'dart:typed_data';
@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:excel_community/excel_community.dart';
 import 'package:file_picker/file_picker.dart';
 
+import '../logic/bus_import_parser.dart';
 import '../logic/exam_sheet_parser.dart';
 import '../logic/timetable_parser.dart';
 
@@ -35,13 +36,27 @@ class ParsedExamSheet {
   const ParsedExamSheet({required this.name, required this.result});
 }
 
+class ImportGridSheet {
+  final String name;
+  final List<List<String?>> rows;
+
+  const ImportGridSheet({required this.name, required this.rows});
+}
+
+class ParsedBusSheet {
+  final String name;
+  final BusImportResult result;
+
+  const ParsedBusSheet({required this.name, required this.result});
+}
+
 class TimetableImportService {
   const TimetableImportService();
 
   /// Opens the native picker for supported files, returning null when canceled.
   Future<PickedImportFile?> pickFile() async {
     final List<PlatformFile> files = await FilePicker.pickFiles(
-      dialogTitle: 'Choose a timetable or exam date sheet',
+      dialogTitle: 'Choose a timetable, exam date sheet, or bus list',
       type: FileType.custom,
       allowedExtensions: const ['xlsx', 'xls', 'csv'],
     );
@@ -57,36 +72,22 @@ class TimetableImportService {
     required String fileName,
     required List<int> bytes,
   }) {
-    final String extension = _extension(fileName);
-    if (extension == 'csv') {
-      final List<List<String?>> rows = _parseCsv(utf8.decode(bytes));
-      return [
-        ParsedTimetableSheet(
-          name: fileName,
-          rows: rows,
-          result: parseTimetableSheet(rows),
-        ),
-      ];
-    }
-    if (extension != 'xlsx' && extension != 'xls') {
-      throw FormatException('Unsupported timetable file: $fileName');
-    }
-
-    final Excel workbook = Excel.decodeBytes(bytes);
     final List<ParsedTimetableSheet> candidates = [];
     final List<String> rejectedSheets = [];
-    for (final MapEntry<String, Sheet> entry in workbook.tables.entries) {
-      final List<List<String?>> rows = _sheetToGrid(workbook, entry.value);
+    for (final ImportGridSheet sheet in readGrids(
+      fileName: fileName,
+      bytes: bytes,
+    )) {
       try {
         candidates.add(
           ParsedTimetableSheet(
-            name: entry.key,
-            rows: rows,
-            result: parseTimetableSheet(rows),
+            name: sheet.name,
+            rows: sheet.rows,
+            result: parseTimetableSheet(sheet.rows),
           ),
         );
       } on FormatException catch (error) {
-        rejectedSheets.add('${entry.key}: ${error.message}');
+        rejectedSheets.add('${sheet.name}: ${error.message}');
       }
     }
     if (candidates.isEmpty) {
@@ -107,31 +108,19 @@ class TimetableImportService {
     required String fileName,
     required List<int> bytes,
   }) {
-    final String extension = _extension(fileName);
-    if (extension == 'csv') {
-      return [
-        ParsedExamSheet(
-          name: fileName,
-          result: parseExamSheet(_parseCsv(utf8.decode(bytes))),
-        ),
-      ];
-    }
-    if (extension != 'xlsx' && extension != 'xls') {
-      throw FormatException('Unsupported exam date-sheet file: $fileName');
-    }
-
-    final Excel workbook = Excel.decodeBytes(bytes);
     final List<ParsedExamSheet> candidates = [];
     final List<String> rejectedSheets = [];
-    for (final MapEntry<String, Sheet> entry in workbook.tables.entries) {
-      final List<List<String?>> rows = _sheetToGrid(workbook, entry.value);
+    for (final ImportGridSheet sheet in readGrids(
+      fileName: fileName,
+      bytes: bytes,
+    )) {
       try {
-        final ExamSheetParseResult result = parseExamSheet(rows);
+        final ExamSheetParseResult result = parseExamSheet(sheet.rows);
         if (result.exams.isNotEmpty) {
-          candidates.add(ParsedExamSheet(name: entry.key, result: result));
+          candidates.add(ParsedExamSheet(name: sheet.name, result: result));
         }
       } on FormatException catch (error) {
-        rejectedSheets.add('${entry.key}: ${error.message}');
+        rejectedSheets.add('${sheet.name}: ${error.message}');
       }
     }
     if (candidates.isEmpty) {
@@ -144,6 +133,66 @@ class TimetableImportService {
           second.result.exams.length.compareTo(first.result.exams.length),
     );
     return candidates;
+  }
+
+  /// Parses and ranks workbook sheets with the Route · Direction · Stop · Time · Days headers.
+  List<ParsedBusSheet> parseBusFile({
+    required String fileName,
+    required List<int> bytes,
+  }) {
+    final List<ParsedBusSheet> candidates = [];
+    final List<String> rejectedSheets = [];
+    for (final ImportGridSheet sheet in readGrids(
+      fileName: fileName,
+      bytes: bytes,
+    )) {
+      try {
+        final BusImportResult result = parseBusSheet(sheet.rows);
+        if (result.departures.isNotEmpty) {
+          candidates.add(ParsedBusSheet(name: sheet.name, result: result));
+        }
+      } on FormatException catch (error) {
+        rejectedSheets.add('${sheet.name}: ${error.message}');
+      }
+    }
+    if (candidates.isEmpty) {
+      throw FormatException(
+        'No bus list was recognized. ${rejectedSheets.join('; ')}',
+      );
+    }
+    candidates.sort(
+      (ParsedBusSheet first, ParsedBusSheet second) => second
+          .result
+          .departures
+          .length
+          .compareTo(first.result.departures.length),
+    );
+    return candidates;
+  }
+
+  /// Reads CSV or Excel worksheets into grids shared by timetable, exam and bus import.
+  List<ImportGridSheet> readGrids({
+    required String fileName,
+    required List<int> bytes,
+  }) {
+    final String extension = _extension(fileName);
+    if (extension == 'csv') {
+      return [
+        ImportGridSheet(name: fileName, rows: _parseCsv(utf8.decode(bytes))),
+      ];
+    }
+    if (extension != 'xlsx' && extension != 'xls') {
+      throw FormatException('Unsupported import file: $fileName');
+    }
+
+    final Excel workbook = Excel.decodeBytes(bytes);
+    return [
+      for (final MapEntry<String, Sheet> entry in workbook.tables.entries)
+        ImportGridSheet(
+          name: entry.key,
+          rows: _sheetToGrid(workbook, entry.value),
+        ),
+    ];
   }
 }
 

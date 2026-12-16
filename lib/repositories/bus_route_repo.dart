@@ -6,6 +6,7 @@ import '../db/app_database.dart';
 import '../logic/timetable.dart';
 import '../models/bus_departure.dart';
 import '../models/bus_route.dart';
+import '../models/bus_route_schedule.dart';
 
 class BusRouteRepo {
   final Future<Database> Function() _openDb;
@@ -37,48 +38,63 @@ class BusRouteRepo {
 
   /// Saves a route and replaces its departures atomically.
   Future<int> saveRoute(BusRoute route, List<BusDeparture> departures) async {
-    _validateRoute(route);
-    for (final BusDeparture departure in departures) {
-      _validateDeparture(departure);
+    final List<int> ids = await saveSchedules([
+      BusRouteSchedule(route: route, departures: departures),
+    ]);
+    return ids.single;
+  }
+
+  /// Saves all reviewed routes in one transaction so a failed import rolls back.
+  Future<List<int>> saveSchedules(List<BusRouteSchedule> schedules) async {
+    for (final BusRouteSchedule schedule in schedules) {
+      _validateRoute(schedule.route);
+      for (final BusDeparture departure in schedule.departures) {
+        _validateDeparture(departure);
+      }
     }
 
     final Database db = await _openDb();
-    return db.transaction<int>((Transaction txn) async {
-      final Map<String, Object?> routeValues = route.toMap()..remove('id');
-      final int? existingId = route.id;
-      final int routeId;
-      if (existingId == null) {
-        routeId = await txn.insert('bus_routes', routeValues);
-      } else {
-        final int updated = await txn.update(
-          'bus_routes',
-          routeValues,
-          where: 'id = ?',
-          whereArgs: [existingId],
-        );
-        if (updated == 0) {
-          throw StateError('The bus route no longer exists.');
+    return db.transaction<List<int>>((Transaction txn) async {
+      final List<int> routeIds = [];
+      for (final BusRouteSchedule schedule in schedules) {
+        final BusRoute route = schedule.route;
+        final Map<String, Object?> routeValues = route.toMap()..remove('id');
+        final int? existingId = route.id;
+        final int routeId;
+        if (existingId == null) {
+          routeId = await txn.insert('bus_routes', routeValues);
+        } else {
+          final int updated = await txn.update(
+            'bus_routes',
+            routeValues,
+            where: 'id = ?',
+            whereArgs: [existingId],
+          );
+          if (updated == 0) {
+            throw StateError('The bus route no longer exists.');
+          }
+          routeId = existingId;
         }
-        routeId = existingId;
-      }
 
-      await txn.delete(
-        'bus_departures',
-        where: 'route_id = ?',
-        whereArgs: [routeId],
-      );
-      for (final BusDeparture departure in departures) {
-        final List<int> weekdays = departure.weekdayList.toSet().toList()
-          ..sort();
-        await txn.insert('bus_departures', {
-          'route_id': routeId,
-          'direction': departure.direction,
-          'stop': departure.stop.trim(),
-          'time': departure.time,
-          'weekdays': weekdays.join(','),
-        });
+        await txn.delete(
+          'bus_departures',
+          where: 'route_id = ?',
+          whereArgs: [routeId],
+        );
+        for (final BusDeparture departure in schedule.departures) {
+          final List<int> weekdays = departure.weekdayList.toSet().toList()
+            ..sort();
+          await txn.insert('bus_departures', {
+            'route_id': routeId,
+            'direction': departure.direction,
+            'stop': departure.stop.trim(),
+            'time': departure.time,
+            'weekdays': weekdays.join(','),
+          });
+        }
+        routeIds.add(routeId);
       }
-      return routeId;
+      return routeIds;
     });
   }
 

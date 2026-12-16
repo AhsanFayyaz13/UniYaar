@@ -67,6 +67,23 @@ void main() {
     expect(repo.savedDepartures.single.time, '12:30');
     expect(repo.savedDepartures.single.weekdays, '1,2,3,4,5');
   });
+
+  testWidgets('Opens bus-list import from the route screen', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      Provider<BusRouteRepo>.value(
+        value: _FakeBusRouteRepo(),
+        child: MaterialApp(theme: buildAppTheme(), home: const BusScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Import bus list'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Import bus list'), findsOneWidget);
+    expect(find.text('Choose file'), findsOneWidget);
+  });
 }
 
 class _FakeBusRouteRepo extends BusRouteRepo {

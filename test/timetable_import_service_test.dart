@@ -57,4 +57,18 @@ void main() {
     expect(sheets.single.result.sessions, hasLength(3));
     expect(sheets.single.result.sessions.first.name, 'PDC');
   });
+
+  test('Reads bus lists from CSV with the shared file reader', () {
+    const String csv =
+        'Route,Direction,Stop,Time,Days\n'
+        'Campus line,To Campus,Saddar,07:10,Mon-Fri\n'
+        'Campus line,From Campus,Saddar,19:30,Mon-Fri';
+    final List<ParsedBusSheet> sheets = service.parseBusFile(
+      fileName: 'buses.csv',
+      bytes: utf8.encode(csv),
+    );
+
+    expect(sheets.single.result.departures, hasLength(2));
+    expect(sheets.single.result.departures.first.time, '07:10');
+  });
 }

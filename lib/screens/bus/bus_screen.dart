@@ -8,6 +8,7 @@ import 'package:sqflite/sqflite.dart';
 import '../../models/bus_departure.dart';
 import '../../models/bus_route.dart';
 import '../../repositories/bus_route_repo.dart';
+import 'bus_import_screen.dart';
 import 'bus_route_form_screen.dart';
 
 class BusScreen extends StatefulWidget {
@@ -50,6 +51,19 @@ class _BusScreenState extends State<BusScreen> {
       ),
     );
     if (saved == true && mounted) {
+      setState(() {
+        _dataFuture = _loadRoutes();
+      });
+    }
+  }
+
+  Future<void> _openImport() async {
+    final bool? imported = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (BuildContext context) => const BusImportScreen(),
+      ),
+    );
+    if (imported == true && mounted) {
       setState(() {
         _dataFuture = _loadRoutes();
       });
@@ -137,7 +151,16 @@ class _BusScreenState extends State<BusScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Bus routes')),
+      appBar: AppBar(
+        title: const Text('Bus routes'),
+        actions: [
+          IconButton(
+            tooltip: 'Import bus list',
+            onPressed: _openImport,
+            icon: const Icon(Icons.file_upload_outlined),
+          ),
+        ],
+      ),
       body: FutureBuilder<_BusData>(
         future: _dataFuture,
         builder: (BuildContext context, AsyncSnapshot<_BusData> snapshot) {
