@@ -1,4 +1,4 @@
-// Schedules class reminders and owns all local notification plugin usage.
+// Schedules class, attendance and bus reminders and owns notification plugin use.
 // ignore_for_file: prefer_initializing_formals
 
 import 'dart:async';
@@ -10,8 +10,9 @@ import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:timezone/data/latest_all.dart' as timezone_data;
 import 'package:timezone/timezone.dart' as timezone;
 
-import '../logic/class_reminders.dart';
 import '../logic/attendance_prompts.dart';
+import '../logic/bus_schedule.dart';
+import '../logic/class_reminders.dart';
 import '../logic/schedule.dart';
 import '../models/attendance_record.dart';
 import '../models/course.dart';
@@ -20,12 +21,15 @@ import '../repositories/settings_repo.dart';
 import '../repositories/timetable_repo.dart';
 import '../utils/constants.dart';
 import 'attendance_automation.dart';
+import 'bus_schedule_service.dart';
 
 class NotificationService {
   static const int _classReminderStartId = 1000000;
   static const int _classReminderEndId = 2000000;
   static const int _attendancePromptStartId = 5000000;
   static const int _attendancePromptEndId = 6000000;
+  static const int _busIdStart = 6000000;
+  static const int _busIdEnd = 7000000;
   static const String _classChannelId = 'class_reminders';
   static const String _classChannelName = 'Class reminders';
   static const String _attendanceChannelId = 'attendance_prompts';
@@ -34,6 +38,7 @@ class NotificationService {
   final SettingsRepo _settingsRepo;
   final TimetableRepo _timetableRepo;
   final AttendanceRepo _attendanceRepo;
+  final BusScheduleService busScheduleService;
   final FlutterLocalNotificationsPlugin _plugin;
   bool _initialized = false;
 
@@ -41,6 +46,7 @@ class NotificationService {
     required SettingsRepo settingsRepo,
     required TimetableRepo timetableRepo,
     required AttendanceRepo attendanceRepo,
+    required this.busScheduleService,
     FlutterLocalNotificationsPlugin? plugin,
   }) : _settingsRepo = settingsRepo,
        _timetableRepo = timetableRepo,
@@ -71,8 +77,9 @@ class NotificationService {
     _initialized = true;
   }
 
-  /// Requests notification permission from the explicit setup button.
-  Future<bool> requestNotificationPermission() async {
+  /// Reports whether Android currently allows UniYaar to show notifications.
+  Future<bool> notificationsEnabled() async {
+    await _ensureInitialized();
     if (defaultTargetPlatform != TargetPlatform.android) {
       return false;
     }
@@ -80,8 +87,27 @@ class NotificationService {
         .resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin
         >();
-    final bool? granted = await android?.requestNotificationsPermission();
-    return granted ?? false;
+    if (android == null) {
+      return false;
+    }
+    return await android.areNotificationsEnabled() ?? false;
+  }
+
+  /// Requests notification permission from an explicit user action.
+  Future<bool> requestNotificationPermission() async {
+    await _ensureInitialized();
+    if (defaultTargetPlatform != TargetPlatform.android) {
+      return false;
+    }
+    final AndroidFlutterLocalNotificationsPlugin? android = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
+    if (android == null) {
+      return false;
+    }
+    await android.requestNotificationsPermission();
+    return notificationsEnabled();
   }
 
   /// Requests exact-alarm permission only when the user enables precise reminders.
@@ -104,13 +130,13 @@ class NotificationService {
 
   /// Cancels every UniYaar notification before the student erases local data.
   Future<void> cancelAll() async {
-    await initialize();
+    await _ensureInitialized();
     await _plugin.cancelAll();
   }
 
-  /// Replaces this app's class reminders and attendance prompts for seven days.
+  /// Replaces UniYaar's class, attendance and bus reminders for seven days.
   Future<void> rescheduleAll({DateTime? now}) async {
-    await initialize();
+    await _ensureInitialized();
     if (defaultTargetPlatform != TargetPlatform.android) {
       return;
     }
@@ -132,7 +158,10 @@ class NotificationService {
       final bool isAttendancePrompt =
           request.id >= _attendancePromptStartId &&
           request.id < _attendancePromptEndId;
-      if (isClassReminder || isAttendancePrompt) {
+      final bool isBusReminder =
+          request.id >= _busIdStart && request.id < _busIdEnd ||
+          request.payload == 'bus';
+      if (isClassReminder || isAttendancePrompt || isBusReminder) {
         await _plugin.cancel(id: request.id);
       }
     }
@@ -178,7 +207,8 @@ class NotificationService {
         attendanceMode != attendanceModeAuto) {
       throw StateError('The attendance mode setting is missing or invalid.');
     }
-    final List<ClassReminderPlan> plans = buildClassReminderPlans(
+
+    final List<ClassReminderPlan> classPlans = buildClassReminderPlans(
       occurrences: occurrences,
       courses: courses,
       globalReminderMinutes: globalReminderMinutes,
@@ -195,7 +225,8 @@ class NotificationService {
       preciseReminders: preciseReminders,
       exactAlarmPermissionGranted: exactAlarmPermissionGranted,
     );
-    for (final ClassReminderPlan plan in plans) {
+
+    for (final ClassReminderPlan plan in classPlans) {
       await _plugin.zonedSchedule(
         id: plan.id,
         title: appName,
@@ -218,6 +249,7 @@ class NotificationService {
             : AndroidScheduleMode.inexactAllowWhileIdle,
       );
     }
+
     for (final AfterClassPromptPlan plan in promptPlans) {
       await _plugin.zonedSchedule(
         id: plan.id,
@@ -265,6 +297,46 @@ class NotificationService {
             ? AndroidScheduleMode.exactAllowWhileIdle
             : AndroidScheduleMode.inexactAllowWhileIdle,
       );
+    }
+
+    final List<BusDayPlan> week = await busScheduleService.loadWeek(
+      currentTime,
+    );
+    final List<BusReminderPlan> busPlans = buildBusReminderPlans(
+      week,
+      currentTime,
+    );
+    final AndroidScheduleMode busScheduleMode =
+        preciseReminders && exactAlarmPermissionGranted
+        ? AndroidScheduleMode.exactAllowWhileIdle
+        : AndroidScheduleMode.inexactAllowWhileIdle;
+    for (final BusReminderPlan plan in busPlans) {
+      await _plugin.zonedSchedule(
+        id: plan.notificationId,
+        title: appName,
+        body: plan.body,
+        payload: 'bus',
+        scheduledDate: timezone.TZDateTime.from(
+          plan.scheduledAt,
+          timezone.local,
+        ),
+        notificationDetails: const NotificationDetails(
+          android: AndroidNotificationDetails(
+            'bus_reminders',
+            'Bus reminders',
+            channelDescription: 'Reminders before your bus departs.',
+            importance: Importance.defaultImportance,
+            priority: Priority.defaultPriority,
+          ),
+        ),
+        androidScheduleMode: busScheduleMode,
+      );
+    }
+  }
+
+  Future<void> _ensureInitialized() async {
+    if (!_initialized) {
+      await initialize();
     }
   }
 }

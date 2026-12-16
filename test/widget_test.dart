@@ -4,15 +4,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import 'package:uniyaar/models/attendance_record.dart';
 import 'package:uniyaar/logic/attendance.dart';
+import 'package:uniyaar/logic/bus_schedule.dart';
 import 'package:uniyaar/logic/schedule.dart';
+import 'package:uniyaar/models/attendance_record.dart';
 import 'package:uniyaar/models/class_slot.dart';
 import 'package:uniyaar/models/course.dart';
 import 'package:uniyaar/repositories/attendance_repo.dart';
+import 'package:uniyaar/repositories/bus_route_repo.dart';
+import 'package:uniyaar/repositories/course_repo.dart';
 import 'package:uniyaar/repositories/settings_repo.dart';
+import 'package:uniyaar/repositories/timetable_editor_repo.dart';
 import 'package:uniyaar/repositories/timetable_repo.dart';
 import 'package:uniyaar/screens/home_shell.dart';
+import 'package:uniyaar/services/bus_schedule_service.dart';
 import 'package:uniyaar/services/notification_service.dart';
 import 'package:uniyaar/utils/theme.dart';
 
@@ -25,17 +30,24 @@ void main() {
     final _FakeAttendanceRepo attendanceRepo = _FakeAttendanceRepo(
       settingsRepo,
     );
+    final _FakeBusScheduleService busScheduleService = _FakeBusScheduleService(
+      attendanceRepo: attendanceRepo,
+    );
     final NotificationService notificationService = _FakeNotificationService(
       settingsRepo,
       timetableRepo,
       attendanceRepo,
+      busScheduleService,
     );
     await tester.pumpWidget(
       MultiProvider(
         providers: [
           Provider<SettingsRepo>.value(value: settingsRepo),
+          Provider<CourseRepo>.value(value: _FakeCourseRepo()),
+          Provider<TimetableEditorRepo>.value(value: TimetableEditorRepo()),
           Provider<TimetableRepo>.value(value: timetableRepo),
           Provider<AttendanceRepo>.value(value: attendanceRepo),
+          Provider<BusScheduleService>.value(value: busScheduleService),
           Provider<NotificationService>.value(value: notificationService),
         ],
         child: MaterialApp(theme: buildAppTheme(), home: const HomeShell()),
@@ -45,6 +57,7 @@ void main() {
 
     expect(find.byType(NavigationBar), findsOneWidget);
     expect(find.text('No classes scheduled today.'), findsOneWidget);
+    expect(find.text('Bus for today'), findsOneWidget);
     for (final String label in [
       'Today',
       'Courses',
@@ -71,6 +84,9 @@ void main() {
     final _FakeTimetableRepo timetableRepo = _FakeTimetableRepo(settingsRepo);
     final _FakeAttendanceRepo attendanceRepo = _FakeAttendanceRepo(
       settingsRepo,
+    );
+    final _FakeBusScheduleService busScheduleService = _FakeBusScheduleService(
+      attendanceRepo: attendanceRepo,
     );
     final Course course = const Course(
       id: 7,
@@ -125,18 +141,29 @@ void main() {
       settingsRepo,
       timetableRepo,
       attendanceRepo,
+      busScheduleService,
     );
 
     await tester.pumpWidget(
       MultiProvider(
         providers: [
           Provider<SettingsRepo>.value(value: settingsRepo),
+          Provider<CourseRepo>.value(value: _FakeCourseRepo()),
+          Provider<TimetableEditorRepo>.value(value: TimetableEditorRepo()),
           Provider<TimetableRepo>.value(value: timetableRepo),
           Provider<AttendanceRepo>.value(value: attendanceRepo),
+          Provider<BusScheduleService>.value(value: busScheduleService),
           Provider<NotificationService>.value(value: notificationService),
         ],
         child: MaterialApp(theme: buildAppTheme(), home: const HomeShell()),
       ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('75.0%'),
+      300,
+      scrollable: find.byType(Scrollable).first,
     );
     await tester.pumpAndSettle();
 
@@ -148,6 +175,8 @@ void main() {
     expect(find.text('Absent'), findsOneWidget);
     expect(find.text('Cancelled'), findsOneWidget);
 
+    await tester.ensureVisible(find.widgetWithText(TextButton, 'Absent'));
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(TextButton, 'Absent'));
     await tester.pumpAndSettle();
     expect(attendanceRepo.saved?.status, 'absent');
@@ -171,19 +200,40 @@ class _FakeTimetableRepo extends TimetableRepo {
   }
 }
 
+class _FakeCourseRepo extends CourseRepo {
+  @override
+  Future<List<Course>> getCourses() async => [];
+}
+
+class _FakeBusScheduleService extends BusScheduleService {
+  _FakeBusScheduleService({required super.attendanceRepo})
+    : super(busRouteRepo: BusRouteRepo(), timetableRepo: TimetableEditorRepo());
+
+  @override
+  Future<List<BusDayPlan>> loadWeek(DateTime now) async => [];
+}
+
 class _FakeNotificationService extends NotificationService {
   _FakeNotificationService(
     SettingsRepo settingsRepo,
     TimetableRepo timetableRepo,
     AttendanceRepo attendanceRepo,
+    BusScheduleService busScheduleService,
   ) : super(
         settingsRepo: settingsRepo,
         timetableRepo: timetableRepo,
         attendanceRepo: attendanceRepo,
+        busScheduleService: busScheduleService,
       );
 
   @override
   Future<void> initialize() async {}
+
+  @override
+  Future<bool> notificationsEnabled() async => true;
+
+  @override
+  Future<bool> requestNotificationPermission() async => true;
 
   @override
   Future<void> rescheduleAll({DateTime? now}) async {}

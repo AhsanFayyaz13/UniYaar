@@ -4,9 +4,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:uniyaar/repositories/attendance_repo.dart';
+import 'package:uniyaar/repositories/bus_route_repo.dart';
 import 'package:uniyaar/repositories/settings_repo.dart';
+import 'package:uniyaar/repositories/timetable_editor_repo.dart';
 import 'package:uniyaar/repositories/timetable_repo.dart';
 import 'package:uniyaar/screens/setup/setup_wizard_screen.dart';
+import 'package:uniyaar/services/bus_schedule_service.dart';
 import 'package:uniyaar/services/notification_service.dart';
 import 'package:uniyaar/utils/theme.dart';
 
@@ -70,6 +73,11 @@ class _FakeNotificationService extends NotificationService {
         settingsRepo: SettingsRepo(),
         timetableRepo: TimetableRepo(settingsRepo: SettingsRepo()),
         attendanceRepo: AttendanceRepo(settingsRepo: SettingsRepo()),
+        busScheduleService: BusScheduleService(
+          busRouteRepo: BusRouteRepo(),
+          timetableRepo: TimetableEditorRepo(),
+          attendanceRepo: AttendanceRepo(settingsRepo: SettingsRepo()),
+        ),
       );
 
   @override

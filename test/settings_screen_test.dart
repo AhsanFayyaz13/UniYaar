@@ -6,10 +6,13 @@ import 'package:provider/provider.dart';
 
 import 'package:uniyaar/logic/schedule.dart';
 import 'package:uniyaar/repositories/attendance_repo.dart';
+import 'package:uniyaar/repositories/bus_route_repo.dart';
 import 'package:uniyaar/repositories/settings_repo.dart';
+import 'package:uniyaar/repositories/timetable_editor_repo.dart';
 import 'package:uniyaar/repositories/timetable_repo.dart';
 import 'package:uniyaar/screens/more/more_screen.dart';
 import 'package:uniyaar/screens/settings/settings_screen.dart';
+import 'package:uniyaar/services/bus_schedule_service.dart';
 import 'package:uniyaar/services/notification_service.dart';
 import 'package:uniyaar/utils/constants.dart';
 import 'package:uniyaar/utils/theme.dart';
@@ -155,6 +158,11 @@ class _FakeNotificationService extends NotificationService {
         settingsRepo: settingsRepo,
         timetableRepo: TimetableRepo(settingsRepo: settingsRepo),
         attendanceRepo: AttendanceRepo(settingsRepo: settingsRepo),
+        busScheduleService: BusScheduleService(
+          busRouteRepo: BusRouteRepo(),
+          timetableRepo: TimetableEditorRepo(),
+          attendanceRepo: AttendanceRepo(settingsRepo: settingsRepo),
+        ),
       );
 
   @override

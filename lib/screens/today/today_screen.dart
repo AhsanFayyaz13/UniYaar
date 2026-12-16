@@ -5,13 +5,16 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../logic/attendance.dart';
+import '../../logic/bus_schedule.dart';
 import '../../logic/semester.dart';
 import '../../models/attendance_record.dart';
 import '../../repositories/attendance_repo.dart';
 import '../../repositories/timetable_repo.dart';
+import '../../services/bus_schedule_service.dart';
 import '../../services/notification_service.dart';
 import '../../utils/constants.dart';
 import '../../utils/theme.dart';
+import '../../widgets/bus_schedule_card.dart';
 
 class TodayScreen extends StatefulWidget {
   const TodayScreen({super.key});
@@ -23,6 +26,7 @@ class TodayScreen extends StatefulWidget {
 class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
   TimetableRepo? _timetableRepo;
   AttendanceRepo? _attendanceRepo;
+  BusScheduleService? _busScheduleService;
   NotificationService? _notificationService;
   Future<_TodaySummary>? _todaySummary;
 
@@ -38,6 +42,10 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
     if (_todaySummary == null) {
       _timetableRepo = Provider.of<TimetableRepo>(context, listen: false);
       _attendanceRepo = Provider.of<AttendanceRepo>(context, listen: false);
+      _busScheduleService = Provider.of<BusScheduleService>(
+        context,
+        listen: false,
+      );
       _notificationService = Provider.of<NotificationService>(
         context,
         listen: false,
@@ -72,7 +80,13 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
     final DaySchedule schedule = await timetableRepo.getDaySchedule(now);
     final List<CourseAttendance> meters = await attendanceRepo
         .getCourseMeters();
-    return _TodaySummary(now: now, schedule: schedule, meters: meters);
+    final List<BusDayPlan> busWeek = await _busScheduleService!.loadWeek(now);
+    return _TodaySummary(
+      now: now,
+      schedule: schedule,
+      meters: meters,
+      busWeek: busWeek,
+    );
   }
 
   void _refresh() {
@@ -187,6 +201,8 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
         const SizedBox(height: 16),
         _buildNextClassCard(context, nextClass, summary.now),
         const SizedBox(height: 20),
+        BusScheduleCard(week: summary.busWeek, todayOnly: true),
+        const SizedBox(height: 12),
         Text("Today's classes", style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 8),
         if (summary.schedule.classes.isEmpty)
@@ -465,10 +481,12 @@ class _TodaySummary {
   final DateTime now;
   final DaySchedule schedule;
   final List<CourseAttendance> meters;
+  final List<BusDayPlan> busWeek;
 
   const _TodaySummary({
     required this.now,
     required this.schedule,
     required this.meters,
+    required this.busWeek,
   });
 }

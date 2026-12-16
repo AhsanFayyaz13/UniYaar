@@ -18,25 +18,29 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _selectedIndex = 0;
-
-  // One screen per tab, in the same order as the destinations below.
-  static const List<Widget> _tabs = [
-    TodayScreen(),
-    CoursesScreen(),
-    TasksScreen(),
-    GradesScreen(),
-    MoreScreen(),
-  ];
+  int _todayRefreshKey = 0;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       // IndexedStack keeps each tab's state when switching tabs.
-      body: IndexedStack(index: _selectedIndex, children: _tabs),
+      body: IndexedStack(
+        index: _selectedIndex,
+        children: [
+          TodayScreen(key: ValueKey<int>(_todayRefreshKey)),
+          const CoursesScreen(),
+          const TasksScreen(),
+          const GradesScreen(),
+          const MoreScreen(),
+        ],
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedIndex,
         onDestinationSelected: (int index) {
           setState(() {
+            if (index == 0 && _selectedIndex != 0) {
+              _todayRefreshKey++;
+            }
             _selectedIndex = index;
           });
         },
@@ -51,19 +55,13 @@ class _HomeShellState extends State<HomeShell> {
             selectedIcon: Icon(Icons.school),
             label: 'Courses',
           ),
-          NavigationDestination(
-            icon: Icon(Icons.checklist),
-            label: 'Tasks',
-          ),
+          NavigationDestination(icon: Icon(Icons.checklist), label: 'Tasks'),
           NavigationDestination(
             icon: Icon(Icons.grade_outlined),
             selectedIcon: Icon(Icons.grade),
             label: 'Grades',
           ),
-          NavigationDestination(
-            icon: Icon(Icons.more_horiz),
-            label: 'More',
-          ),
+          NavigationDestination(icon: Icon(Icons.more_horiz), label: 'More'),
         ],
       ),
     );
