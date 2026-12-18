@@ -5,6 +5,7 @@
 
 const String appName = 'UniYaar';
 const String appTagline = 'Your uni ka yaar';
+const String defaultUniversity = 'IIUI';
 
 // ---------------------------------------------------------------------------
 // Settings keys (the `settings` table is key → value text, SPEC §7)
@@ -24,6 +25,13 @@ class SettingsKeys {
   static const String classroomConnected = 'classroom_connected';
   static const String classroomEmail = 'classroom_email';
   static const String classroomLastSync = 'classroom_last_sync';
+  static const String classroomNeedsReconnect = 'classroom_needs_reconnect'; // 1 = sign-in expired
+  static const String classroomNewTaskIds = 'classroom_new_task_ids'; // comma list, shown as "New"
+  // Optional student profile (no account: stored only on this phone)
+  static const String studentName = 'student_name';
+  static const String studentUniversity = 'student_university';
+  static const String studentProgram = 'student_program'; // e.g. BSCS F23 C
+  static const String studentRegNo = 'student_reg_no';
   static const String monthlyBudget = 'monthly_budget';
   static const String prayerEnabled = 'prayer_enabled';
   static const String prayerCity = 'prayer_city';

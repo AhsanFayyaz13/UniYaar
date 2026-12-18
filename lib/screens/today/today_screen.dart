@@ -1,4 +1,6 @@
-// Today tab: today's date, semester week and scheduled classes (US-6).
+// Today tab (US-6): greeting, date and semester week, exam countdown,
+// "Add your marks" prompts, next class, bus, Classroom status, tasks due soon
+// and today's classes with attendance buttons.
 
 import 'dart:async';
 
@@ -9,20 +11,29 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../logic/attendance.dart';
 import '../../logic/bus_schedule.dart';
+import '../../logic/exams.dart';
 import '../../logic/semester.dart';
 import '../../models/attendance_record.dart';
+import '../../models/component.dart';
 import '../../models/course.dart';
+import '../../models/mark.dart';
 import '../../models/task.dart';
 import '../../repositories/attendance_repo.dart';
 import '../../repositories/course_repo.dart';
+import '../../repositories/marks_repo.dart';
+import '../../repositories/settings_repo.dart';
 import '../../repositories/task_repo.dart';
 import '../../repositories/timetable_repo.dart';
 import '../../services/bus_schedule_service.dart';
+import '../../services/classroom_service.dart';
 import '../../services/classroom_sync_coordinator.dart';
 import '../../services/notification_service.dart';
 import '../../utils/constants.dart';
 import '../../utils/theme.dart';
+import '../../widgets/attendance_meter_card.dart';
 import '../../widgets/bus_schedule_card.dart';
+import '../../widgets/classroom_reconnect_banner.dart';
+import '../grades/add_marks_sheet.dart';
 
 class TodayScreen extends StatefulWidget {
   const TodayScreen({super.key});
@@ -36,6 +47,8 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
   AttendanceRepo? _attendanceRepo;
   CourseRepo? _courseRepo;
   TaskRepo? _taskRepo;
+  SettingsRepo? _settingsRepo;
+  MarksRepo? _marksRepo;
   BusScheduleService? _busScheduleService;
   ClassroomSyncCoordinator? _classroomSyncCoordinator;
   NotificationService? _notificationService;
@@ -57,6 +70,8 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
       _attendanceRepo = Provider.of<AttendanceRepo>(context, listen: false);
       _courseRepo = Provider.of<CourseRepo>(context, listen: false);
       _taskRepo = Provider.of<TaskRepo>(context, listen: false);
+      _settingsRepo = Provider.of<SettingsRepo>(context, listen: false);
+      _marksRepo = Provider.of<MarksRepo>(context, listen: false);
       _busScheduleService = Provider.of<BusScheduleService>(
         context,
         listen: false,
@@ -110,6 +125,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
       for (final Course course in courses)
         if (course.id != null) course.id!: course.displayName,
     };
+    final _TodayExtras extras = await _loadExtras(now, schedule.semesterStart);
     return _TodaySummary(
       now: now,
       schedule: schedule,
@@ -117,7 +133,77 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
       busWeek: busWeek,
       dueTasks: dueTasks,
       courseNames: courseNames,
+      extras: extras,
     );
+  }
+
+  /// Loads the greeting, Classroom status, exam countdown and "Add your marks"
+  /// prompts. If any of it fails, Today still shows everything else.
+  Future<_TodayExtras> _loadExtras(DateTime now, DateTime semesterStart) async {
+    try {
+      final Map<String, String> settings = await _settingsRepo!.getAll();
+      final List<Task> exams = await _taskRepo!.getExamTasks();
+
+      DateTime? finalsExpected;
+      final DateTime expected = expectedFinalsStart(semesterStart);
+      if (!hasFinalExam(exams) && daysUntil(now, expected) >= 0) {
+        finalsExpected = expected;
+      }
+
+      final List<_MarksPrompt> prompts = [];
+      for (final Task exam in exams) {
+        final int? courseId = exam.courseId;
+        if (courseId == null || !examIsOver(exam, now)) {
+          continue;
+        }
+        // New courses get the IIUI split here too, so a Mid component exists.
+        await _marksRepo!.ensureDefaultComponents(courseId);
+        final List<Component> components = await _marksRepo!.getComponents(
+          courseId,
+        );
+        final Component? component = componentForExam(exam.kind, components);
+        if (component == null) {
+          continue;
+        }
+        final List<Mark> marks = await _marksRepo!.getMarksForCourse(courseId);
+        bool hasMarks = false;
+        for (final Mark mark in marks) {
+          if (mark.componentId == component.id) {
+            hasMarks = true;
+          }
+        }
+        if (!hasMarks) {
+          prompts.add(_MarksPrompt(exam, components, component));
+        }
+      }
+
+      return _TodayExtras(
+        studentName: (settings[SettingsKeys.studentName] ?? '').trim(),
+        needsReconnect:
+            settings[SettingsKeys.classroomConnected] == '1' &&
+            settings[SettingsKeys.classroomNeedsReconnect] == '1',
+        nextExam: nextExam(exams, now),
+        finalsExpected: finalsExpected,
+        marksPrompts: prompts,
+      );
+    } catch (error) {
+      debugPrint('Could not load Today extras: $error');
+      return const _TodayExtras();
+    }
+  }
+
+  Future<void> _openAddMarks(_MarksPrompt prompt) async {
+    final bool? saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (BuildContext context) => AddMarksSheet(
+        components: prompt.components,
+        componentId: prompt.component.id,
+      ),
+    );
+    if (saved == true && mounted) {
+      _refresh();
+    }
   }
 
   void _startClassroomSync() {
@@ -219,6 +305,73 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
     );
   }
 
+  /// Exam countdown chips (US-14): the next exam, and "Finals expected from"
+  /// when no finals task exists yet (IIUI week 17, SPEC §6.0).
+  Widget _buildExamChips(BuildContext context, _TodaySummary summary) {
+    final List<Widget> chips = [];
+    final Task? exam = summary.extras.nextExam;
+    if (exam != null) {
+      final DateTime due = DateTime.parse(exam.dueAt);
+      final int days = daysUntil(summary.now, due);
+      final String course = exam.courseId == null
+          ? exam.title
+          : summary.courseNames[exam.courseId] ?? exam.title;
+      final String when = days == 0
+          ? 'today'
+          : days == 1
+          ? 'tomorrow'
+          : 'in $days days';
+      chips.add(
+        Chip(
+          avatar: const Icon(Icons.event_note, size: 18),
+          label: Text('$course ${exam.kind} $when'),
+        ),
+      );
+    }
+    final DateTime? finals = summary.extras.finalsExpected;
+    if (finals != null) {
+      chips.add(
+        Chip(
+          avatar: const Icon(Icons.flag_outlined, size: 18),
+          label: Text(
+            'Finals expected from ${DateFormat('d MMM').format(finals)}',
+          ),
+        ),
+      );
+    }
+    if (chips.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Wrap(spacing: 8, runSpacing: 4, children: chips),
+    );
+  }
+
+  /// SPEC §12 "Add your marks card", word for word.
+  Widget _buildMarksPromptCard(
+    BuildContext context,
+    _MarksPrompt prompt,
+    Map<int, String> courseNames,
+  ) {
+    final String course =
+        courseNames[prompt.exam.courseId] ?? prompt.exam.title;
+    final String kind = prompt.exam.kind == 'final' ? 'final' : 'mid';
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.edit_note),
+        title: Text(
+          'How did your $course $kind go? Add your marks so What do I need? '
+          'stays accurate.',
+        ),
+        trailing: TextButton(
+          onPressed: () => _openAddMarks(prompt),
+          child: const Text('Add marks'),
+        ),
+      ),
+    );
+  }
+
   Widget _buildError(BuildContext context, Object error) {
     return Center(
       child: Padding(
@@ -251,25 +404,38 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
     );
     final ScheduledClass? nextClass = _findNextClass(summary);
 
+    final _TodayExtras extras = summary.extras;
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
+        if (extras.studentName.isNotEmpty)
+          Text(
+            'Assalam o Alaikum, ${extras.studentName}',
+            style: Theme.of(context).textTheme.headlineSmall,
+          ),
         Text(
           '$date · Week $week of $totalWeeks',
           style: Theme.of(context).textTheme.titleMedium,
         ),
+        _buildExamChips(context, summary),
+        if (extras.needsReconnect) ClassroomReconnectBanner(onReturn: _refresh),
+        for (final _MarksPrompt prompt in extras.marksPrompts)
+          _buildMarksPromptCard(context, prompt, summary.courseNames),
         const SizedBox(height: 16),
         _buildNextClassCard(context, nextClass, summary.now),
         const SizedBox(height: 20),
         BusScheduleCard(week: summary.busWeek, todayOnly: true),
-        if (_classroomSyncError != null) ...[
+        if (_classroomSyncError != null && !extras.needsReconnect) ...[
           const SizedBox(height: 12),
-          const Card(
+          Card(
             child: ListTile(
-              leading: Icon(Icons.cloud_off_outlined),
-              title: Text('Classroom could not sync'),
+              leading: const Icon(Icons.cloud_off_outlined),
+              title: const Text('Classroom could not sync'),
               subtitle: Text(
-                'Your saved tasks are still available. Open Settings in More to reconnect or try again.',
+                classroomProblemMessage(
+                  classroomProblemFor(_classroomSyncError!),
+                ),
               ),
             ),
           ),
@@ -308,7 +474,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
           Text('Attendance', style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 8),
           for (final CourseAttendance courseAttendance in summary.meters)
-            _buildAttendanceCard(context, courseAttendance),
+            AttendanceMeterCard(courseAttendance: courseAttendance),
         ],
       ],
     );
@@ -500,66 +666,6 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildAttendanceCard(
-    BuildContext context,
-    CourseAttendance courseAttendance,
-  ) {
-    final AttendanceMeter meter = courseAttendance.meter;
-    final Color statusColor;
-    final String statusText;
-    if (meter.held == 0) {
-      statusColor = Theme.of(context).colorScheme.outline;
-      statusText = 'No classes yet';
-    } else if (meter.isOkay) {
-      final int? canMiss = meter.canMiss;
-      if (canMiss == null) {
-        throw StateError('A successful attendance meter is missing canMiss.');
-      }
-      statusColor = canMiss >= 2 ? AppColors.success : AppColors.warning;
-      statusText = 'You can miss $canMiss more';
-    } else {
-      final int? mustAttend = meter.mustAttend;
-      if (mustAttend == null) {
-        throw StateError('A short attendance meter is missing mustAttend.');
-      }
-      statusColor = AppColors.danger;
-      statusText = 'Short: attend the next $mustAttend';
-    }
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    courseAttendance.course.displayName,
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                ),
-                if (meter.percent != null)
-                  Text(
-                    '${meter.percent!.toStringAsFixed(1)}%',
-                    style: TextStyle(
-                      color: statusColor,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            if (meter.held > 0)
-              Text('Attended ${meter.attended} of ${meter.held}'),
-            Text(statusText, style: TextStyle(color: statusColor)),
-          ],
-        ),
-      ),
-    );
-  }
-
   String _attendanceLabel(AttendanceRecord? attendance) {
     if (attendance == null) {
       return '';
@@ -606,7 +712,34 @@ enum ClassStatus {
   const ClassStatus(this.label);
 }
 
+/// An exam that is over whose marks haven't been added yet (US-4b).
+class _MarksPrompt {
+  final Task exam;
+  final List<Component> components;
+  final Component component;
+
+  const _MarksPrompt(this.exam, this.components, this.component);
+}
+
+/// The optional parts of Today. Empty values if they couldn't be loaded.
+class _TodayExtras {
+  final String studentName;
+  final bool needsReconnect;
+  final Task? nextExam;
+  final DateTime? finalsExpected;
+  final List<_MarksPrompt> marksPrompts;
+
+  const _TodayExtras({
+    this.studentName = '',
+    this.needsReconnect = false,
+    this.nextExam,
+    this.finalsExpected,
+    this.marksPrompts = const [],
+  });
+}
+
 class _TodaySummary {
+  final _TodayExtras extras;
   final DateTime now;
   final DaySchedule schedule;
   final List<CourseAttendance> meters;
@@ -621,5 +754,6 @@ class _TodaySummary {
     required this.busWeek,
     required this.dueTasks,
     required this.courseNames,
+    this.extras = const _TodayExtras(),
   });
 }

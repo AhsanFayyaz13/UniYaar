@@ -1,5 +1,5 @@
-// Course detail (SPEC §4 screen 4): tabs for the course's weekly class slots
-// and its Marks (US-15).
+// Course detail (SPEC §4 screen 4): tabs Classes · Attendance · Marks · Tasks
+// (US-3, US-9, US-13, US-15), plus Edit and Archive.
 
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,9 +9,12 @@ import '../../models/class_slot.dart';
 import '../../models/course.dart';
 import '../../repositories/course_repo.dart';
 import '../../repositories/timetable_editor_repo.dart';
+import '../../services/notification_service.dart';
 import '../../utils/constants.dart';
 import '../grades/marks_tab.dart';
+import 'course_attendance_tab.dart';
 import 'course_form_screen.dart';
+import 'course_tasks_tab.dart';
 import 'slot_form_sheet.dart';
 
 class CourseDetailScreen extends StatefulWidget {
@@ -35,7 +38,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
   void initState() {
     super.initState();
     _course = widget.course;
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: 4, vsync: this);
     // Rebuild when the tab changes so the "Add class time" button only shows
     // on the Classes tab.
     _tabController.addListener(() {
@@ -90,6 +93,59 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
     }
   }
 
+  /// Archives the course (or brings it back). Its attendance, marks and tasks
+  /// are kept; an archived course leaves Today, the timetable and reminders.
+  Future<void> _toggleArchived() async {
+    final bool archive = !_course.archived;
+    if (archive) {
+      final bool? confirmed = await showDialog<bool>(
+        context: context,
+        builder: (BuildContext context) => AlertDialog(
+          title: Text('Archive ${_course.displayName}?'),
+          content: const Text(
+            'It leaves Today, the timetable and reminders. Its attendance, '
+            'marks and tasks are kept, and you can bring it back from Courses.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Archive'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) {
+        return;
+      }
+    }
+    try {
+      await _courseRepo!.setArchived(_course.id!, archive);
+    } catch (error) {
+      debugPrint('Could not archive the course: $error');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Couldn't save. Try again.")),
+        );
+      }
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    try {
+      await context.read<NotificationService>().rescheduleAll();
+    } catch (error) {
+      debugPrint('Could not update reminders after archiving: $error');
+    }
+    if (mounted) {
+      Navigator.of(context).pop();
+    }
+  }
+
   Future<void> _addSlot() async {
     final int? courseId = _course.id;
     if (courseId == null) {
@@ -136,12 +192,23 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
             onPressed: _editCourse,
             icon: const Icon(Icons.edit_outlined),
           ),
+          IconButton(
+            tooltip: _course.archived ? 'Unarchive course' : 'Archive course',
+            onPressed: _toggleArchived,
+            icon: Icon(
+              _course.archived
+                  ? Icons.unarchive_outlined
+                  : Icons.archive_outlined,
+            ),
+          ),
         ],
         bottom: TabBar(
           controller: _tabController,
           tabs: const [
             Tab(text: 'Classes'),
+            Tab(text: 'Attendance'),
             Tab(text: 'Marks'),
+            Tab(text: 'Tasks'),
           ],
         ),
       ),
@@ -149,7 +216,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
         controller: _tabController,
         children: [
           _buildClassesTab(),
+          CourseAttendanceTab(courseId: _course.id!),
           MarksTab(courseId: _course.id!, courseName: _course.displayName),
+          CourseTasksTab(courseId: _course.id!),
         ],
       ),
       floatingActionButton: _tabController.index == 0

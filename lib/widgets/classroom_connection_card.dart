@@ -1,4 +1,5 @@
-// Connects Classroom, links classes and syncs assignments to local tasks.
+// Connects Classroom, links classes and syncs assignments to local tasks
+// (US-10, SPEC §6.9). Used by the Google Classroom screen, Settings and setup.
 
 import 'package:material_ui/material_ui.dart';
 import 'package:sqflite/sqflite.dart';
@@ -8,6 +9,7 @@ import '../models/course.dart';
 import '../repositories/classroom_repo.dart';
 import '../repositories/course_repo.dart';
 import '../repositories/settings_repo.dart';
+import '../services/classroom_service.dart';
 import '../services/classroom_sync_coordinator.dart';
 import '../utils/constants.dart';
 
@@ -230,7 +232,16 @@ class _ClassroomConnectionCardState extends State<ClassroomConnectionCard> {
   @override
   Widget build(BuildContext context) {
     final bool connected = _settings?[SettingsKeys.classroomConnected] == '1';
+    final bool needsReconnect =
+        connected && _settings?[SettingsKeys.classroomNeedsReconnect] == '1';
+    final bool configured = widget.syncCoordinator.isConfigured;
     final String email = _settings?[SettingsKeys.classroomEmail] ?? '';
+    String buttonLabel = 'Connect Google Classroom';
+    if (needsReconnect) {
+      buttonLabel = 'Reconnect Classroom';
+    } else if (connected) {
+      buttonLabel = 'Sync now';
+    }
 
     return Card(
       child: Padding(
@@ -243,8 +254,9 @@ class _ClassroomConnectionCardState extends State<ClassroomConnectionCard> {
               style: Theme.of(context).textTheme.titleMedium,
             ),
             const SizedBox(height: 8),
+            // SPEC §12 "Before connecting Classroom", word for word.
             const Text(
-              "UniYaar will read your Google Classroom classes, coursework due dates and whether you've turned work in. It can't post, submit or change anything in Classroom. This data stays on your phone and is only used for your tasks and reminders.",
+              "UniYaar will read your Google Classroom classes, coursework due dates and whether you've turned work in. It can't post, submit or change anything. This data stays on your phone and is only used for your tasks and reminders.",
             ),
             const SizedBox(height: 12),
             if (_loadingSettings)
@@ -277,15 +289,28 @@ class _ClassroomConnectionCardState extends State<ClassroomConnectionCard> {
               ],
               if (connected && _links.isEmpty)
                 const Text('No active Classroom courses were found.'),
+              if (needsReconnect)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    classroomProblemMessage(ClassroomProblem.signInExpired),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ),
+              if (!configured)
+                Text(
+                  classroomProblemMessage(ClassroomProblem.notConfigured),
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
               const SizedBox(height: 8),
               FilledButton.icon(
-                onPressed: _actionInProgress
+                onPressed: _actionInProgress || !configured
                     ? null
                     : () => _startOperation(connected ? _syncNow : _connect),
                 icon: Icon(connected ? Icons.sync : Icons.link),
-                label: Text(
-                  connected ? 'Sync now' : 'Connect Google Classroom',
-                ),
+                label: Text(buttonLabel),
               ),
               if (connected)
                 OutlinedButton(
@@ -396,11 +421,11 @@ class _ClassroomConnectionCardState extends State<ClassroomConnectionCard> {
     }
     final String message = error is ClassroomReminderUpdateException
         ? 'Classroom tasks were synced, but their reminders could not be updated.'
-        : 'Classroom action failed. Saved courses and tasks were kept.';
+        : classroomProblemMessage(classroomProblemFor(error));
     return Padding(
       padding: const EdgeInsets.only(top: 8),
       child: Text(
-        '$message\nDetails: $error',
+        message,
         style: TextStyle(color: Theme.of(context).colorScheme.error),
       ),
     );

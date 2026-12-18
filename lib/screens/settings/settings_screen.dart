@@ -17,6 +17,7 @@ import '../../utils/constants.dart';
 import '../../widgets/classroom_connection_card.dart';
 import '../setup/app_startup_gate.dart';
 import 'grading_scale_screen.dart';
+import 'profile_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -174,6 +175,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.person_outline),
+            title: const Text('About you'),
+            subtitle: const Text('Name, university, program and batch'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (BuildContext context) => const ProfileScreen(),
+                ),
+              );
+            },
+          ),
+        ),
         _section('Semester', [
           Form(
             key: _semesterFormKey,

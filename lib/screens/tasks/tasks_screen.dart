@@ -1,17 +1,22 @@
-// Shows upcoming and completed tasks, including synced Classroom deadlines.
+// Tasks tab (SPEC §4 screen 9, US-11–US-13): Upcoming and Done tabs, a
+// Classroom filter, "New" badges on new Classroom tasks, ticking tasks off,
+// adding your own tasks, and a Reconnect banner when the Google sign-in expired.
 
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../models/course.dart';
 import '../../models/task.dart';
 import '../../repositories/course_repo.dart';
 import '../../repositories/settings_repo.dart';
 import '../../repositories/task_repo.dart';
+import '../../services/classroom_service.dart';
 import '../../services/classroom_sync_coordinator.dart';
+import '../../services/notification_service.dart';
 import '../../utils/constants.dart';
+import '../../widgets/classroom_reconnect_banner.dart';
+import 'task_form_screen.dart';
 
 class TasksScreen extends StatefulWidget {
   const TasksScreen({super.key});
@@ -28,7 +33,12 @@ class _TasksScreenState extends State<TasksScreen> {
   List<Task> _upcomingTasks = [];
   List<Task> _doneTasks = [];
   Map<int, String> _courseNames = {};
+
+  /// Classroom tasks added since the student last looked (shown as "New").
+  final Set<String> _newTaskIds = {};
   bool _classroomOnly = false;
+  bool _showHidden = false;
+  bool _needsReconnect = false;
   bool _loading = true;
   Object? _loadError;
 
@@ -53,21 +63,31 @@ class _TasksScreenState extends State<TasksScreen> {
       _loadError = null;
     });
     try {
-      final List<List<Task>> tasks = await Future.wait([
-        _taskRepo!.getTasks(done: false),
-        _taskRepo!.getTasks(done: true),
-      ]);
+      final List<Task> upcoming = await _taskRepo!.getTasks(
+        done: false,
+        includeHidden: _showHidden,
+      );
+      final List<Task> done = await _taskRepo!.getTasks(
+        done: true,
+        includeHidden: _showHidden,
+      );
       final List<Course> courses = await _courseRepo!.getCourses();
+      final Set<String> newIds = await _taskRepo!.takeNewClassroomTaskIds();
+      final bool needsReconnect =
+          await _settingsRepo!.getBool(SettingsKeys.classroomConnected) &&
+          await _settingsRepo!.getBool(SettingsKeys.classroomNeedsReconnect);
       if (!mounted) {
         return;
       }
       setState(() {
-        _upcomingTasks = tasks[0];
-        _doneTasks = tasks[1];
+        _upcomingTasks = upcoming;
+        _doneTasks = done;
         _courseNames = {
           for (final Course course in courses)
             if (course.id != null) course.id!: course.displayName,
         };
+        _newTaskIds.addAll(newIds);
+        _needsReconnect = needsReconnect;
         _loading = false;
       });
     } catch (error) {
@@ -90,10 +110,8 @@ class _TasksScreenState extends State<TasksScreen> {
       debugPrint('Classroom task refresh failed: $error');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Classroom could not sync. Your saved tasks were kept.',
-            ),
+          SnackBar(
+            content: Text(classroomProblemMessage(classroomProblemFor(error))),
           ),
         );
       }
@@ -101,15 +119,37 @@ class _TasksScreenState extends State<TasksScreen> {
     await _loadTasks();
   }
 
-  Future<void> _openLink(Task task) async {
-    final String? link = task.link;
-    final Uri? uri = link == null ? null : Uri.tryParse(link);
-    if (uri == null || !await launchUrl(uri)) {
+  Future<void> _openForm({Task? task}) async {
+    final bool? saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (BuildContext context) => TaskFormScreen(task: task),
+      ),
+    );
+    if (saved == true && mounted) {
+      await _loadTasks();
+    }
+  }
+
+  Future<void> _toggleDone(Task task) async {
+    try {
+      await _taskRepo!.setDone(task.id!, !task.done);
+    } catch (error) {
+      debugPrint('Could not update the task: $error');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("Couldn't open this Classroom task.")),
+          const SnackBar(content: Text("Couldn't update the task.")),
         );
       }
+      return;
+    }
+    await _loadTasks();
+    // Done tasks get no reminders; a failure here keeps the saved task.
+    try {
+      if (mounted) {
+        await context.read<NotificationService>().rescheduleAll();
+      }
+    } catch (error) {
+      debugPrint('Could not update task reminders: $error');
     }
   }
 
@@ -150,6 +190,11 @@ class _TasksScreenState extends State<TasksScreen> {
                   ),
                 ],
               ),
+        floatingActionButton: FloatingActionButton.extended(
+          onPressed: () => _openForm(),
+          icon: const Icon(Icons.add),
+          label: const Text('Add task'),
+        ),
       ),
     );
   }
@@ -176,19 +221,34 @@ class _TasksScreenState extends State<TasksScreen> {
         .toList();
     return Column(
       children: [
+        if (_needsReconnect)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            child: ClassroomReconnectBanner(onReturn: _loadTasks),
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: FilterChip(
-              label: const Text('Classroom only'),
-              selected: _classroomOnly,
-              onSelected: (bool selected) {
-                setState(() {
-                  _classroomOnly = selected;
-                });
-              },
-            ),
+          child: Wrap(
+            spacing: 8,
+            children: [
+              FilterChip(
+                label: const Text('Classroom only'),
+                selected: _classroomOnly,
+                onSelected: (bool selected) {
+                  setState(() {
+                    _classroomOnly = selected;
+                  });
+                },
+              ),
+              FilterChip(
+                label: const Text('Show hidden'),
+                selected: _showHidden,
+                onSelected: (bool selected) {
+                  _showHidden = selected;
+                  _loadTasks();
+                },
+              ),
+            ],
           ),
         ),
         Expanded(
@@ -206,7 +266,7 @@ class _TasksScreenState extends State<TasksScreen> {
                   )
                 : ListView.builder(
                     physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 20),
+                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 88),
                     itemCount: visibleTasks.length,
                     itemBuilder: (BuildContext context, int index) =>
                         _buildTaskCard(visibleTasks[index]),
@@ -224,24 +284,51 @@ class _TasksScreenState extends State<TasksScreen> {
         : _courseNames[task.courseId] ?? '';
     final String subtitle = [
       if (courseName.isNotEmpty) courseName,
-      task.kind,
+      taskKindLabels[task.kind] ?? task.kind,
       if (dueAt != null) DateFormat('EEE, d MMM · HH:mm').format(dueAt),
+      if (task.hidden) 'hidden',
     ].join(' · ');
     final bool fromClassroom = task.source == sourceClassroom;
+    final bool isNew = fromClassroom && _newTaskIds.contains(task.externalId);
 
     return Card(
       child: ListTile(
-        leading: Icon(
-          fromClassroom ? Icons.school_outlined : Icons.assignment_outlined,
-          semanticLabel: fromClassroom ? 'From Google Classroom' : 'Task',
+        // Classroom tasks are ticked off by sync, when you turn them in (US-12).
+        leading: fromClassroom
+            ? Icon(
+                task.done ? Icons.check_circle : Icons.school_outlined,
+                semanticLabel: 'From Google Classroom',
+              )
+            : Checkbox(value: task.done, onChanged: (_) => _toggleDone(task)),
+        title: Text(
+          task.title,
+          style: task.done
+              ? const TextStyle(decoration: TextDecoration.lineThrough)
+              : null,
         ),
-        title: Text(task.title),
         subtitle: Text(subtitle),
-        trailing: fromClassroom
-            ? const Text('Classroom', style: TextStyle(fontSize: 12))
-            : null,
-        onTap: task.link == null ? null : () => _openLink(task),
+        trailing: _buildBadge(task, isNew),
+        onTap: () => _openForm(task: task),
       ),
     );
+  }
+
+  /// Source badge (SPEC §11): New / Classroom / imported.
+  Widget? _buildBadge(Task task, bool isNew) {
+    if (isNew) {
+      return Chip(
+        label: const Text('New from Classroom'),
+        labelStyle: const TextStyle(fontSize: 11),
+        visualDensity: VisualDensity.compact,
+        backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+      );
+    }
+    if (task.source == sourceClassroom) {
+      return const Text('Classroom', style: TextStyle(fontSize: 12));
+    }
+    if (task.source == sourceImport) {
+      return const Text('imported', style: TextStyle(fontSize: 12));
+    }
+    return null;
   }
 }

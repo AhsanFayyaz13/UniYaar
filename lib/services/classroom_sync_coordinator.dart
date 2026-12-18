@@ -44,16 +44,33 @@ class ClassroomSyncCoordinator {
     await _settingsRepo.saveSettings({
       SettingsKeys.classroomConnected: '1',
       SettingsKeys.classroomEmail: connection.email,
+      SettingsKeys.classroomNeedsReconnect: '0',
     });
     await _suggestCourseLinks();
+  }
+
+  /// True when this build can connect to Google at all.
+  bool get isConfigured => _classroomService.isConfigured;
+
+  /// Remembers that the Google sign-in expired, so Today and Tasks show
+  /// a "Reconnect Classroom" banner.
+  Future<void> _markNeedsReconnect() async {
+    await _settingsRepo.setString(SettingsKeys.classroomNeedsReconnect, '1');
   }
 
   /// Fetches, maps and commits one complete sync from the explicit Sync action.
   Future<void> syncNow({DateTime? now}) async {
     final DateTime syncedAt = now ?? DateTime.now();
     final List<ClassroomLink> links = await _classroomRepo.getLinkedCourses();
-    final ClassroomSyncResult result = await _classroomService
-        .syncLinkedCourses(links, now: syncedAt);
+    final ClassroomSyncResult result;
+    try {
+      result = await _classroomService.syncLinkedCourses(links, now: syncedAt);
+    } catch (error) {
+      if (classroomProblemFor(error) == ClassroomProblem.signInExpired) {
+        await _markNeedsReconnect();
+      }
+      rethrow;
+    }
     await _saveSyncResult(result, syncedAt);
   }
 
@@ -82,9 +99,22 @@ class ClassroomSyncCoordinator {
     if (links.isEmpty) {
       return false;
     }
-    final ClassroomSyncResult? result = await _classroomService
-        .syncIfAuthorized(links, now: currentTime);
+    final ClassroomSyncResult? result;
+    try {
+      result = await _classroomService.syncIfAuthorized(
+        links,
+        now: currentTime,
+      );
+    } catch (error) {
+      if (classroomProblemFor(error) == ClassroomProblem.signInExpired) {
+        await _markNeedsReconnect();
+      }
+      rethrow;
+    }
     if (result == null) {
+      // Google needs the student to sign in again (e.g. after 7 days in
+      // Testing mode, SPEC §10).
+      await _markNeedsReconnect();
       return false;
     }
     await _saveSyncResult(result, currentTime);
@@ -95,6 +125,7 @@ class ClassroomSyncCoordinator {
   Future<void> disconnect({required bool keepTasks}) async {
     await _classroomService.disconnect();
     await _classroomRepo.disconnectClassroom(keepTasks: keepTasks);
+    await _settingsRepo.setString(SettingsKeys.classroomNeedsReconnect, '0');
     try {
       await _notificationService.rescheduleAll();
     } on DatabaseException catch (error) {
@@ -122,6 +153,7 @@ class ClassroomSyncCoordinator {
     await _settingsRepo.saveSettings({
       SettingsKeys.classroomConnected: '1',
       SettingsKeys.classroomEmail: result.email,
+      SettingsKeys.classroomNeedsReconnect: '0',
     });
     try {
       await _notificationService.rescheduleAll(now: syncedAt);
