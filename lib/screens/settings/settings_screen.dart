@@ -16,6 +16,7 @@ import '../../services/notification_service.dart';
 import '../../utils/constants.dart';
 import '../../widgets/classroom_connection_card.dart';
 import '../setup/app_startup_gate.dart';
+import 'grading_scale_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -330,9 +331,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: Icon(Icons.grade_outlined),
-            title: Text('Grading scale'),
-            subtitle: Text('Available when grading settings are built.'),
+            leading: const Icon(Icons.grade_outlined),
+            title: const Text('Grading scale'),
+            subtitle: const Text('Letters, minimum % and grade points.'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (BuildContext context) => const GradingScaleScreen(),
+                ),
+              );
+            },
           ),
         ]),
         _section('Privacy', const [

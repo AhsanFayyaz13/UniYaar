@@ -1,6 +1,7 @@
-// Reads and saves assessment components, marks and the grading scale
-// (tables `components`, `marks`, `grade_scale`, SPEC §7).
-// Used by the Marks tab in Course detail, the Add marks sheet and Grades.
+// Reads and saves assessment components, marks, the grading scale, previous
+// semesters and actual grades (tables `components`, `marks`, `grade_scale`,
+// `prev_semesters`, `courses.actual_grade`, SPEC §7).
+// Used by the Marks tab, What do I need?, Grades and the grading scale editor.
 
 import 'package:sqflite/sqflite.dart';
 
@@ -8,6 +9,7 @@ import '../db/app_database.dart';
 import '../models/component.dart';
 import '../models/grade_row.dart';
 import '../models/mark.dart';
+import '../models/prev_semester.dart';
 import '../utils/constants.dart';
 
 class MarksRepo {
@@ -151,5 +153,70 @@ class MarksRepo {
       orderBy: 'min_percent DESC',
     );
     return rows.map(GradeRow.fromMap).toList();
+  }
+
+  /// Replaces the whole grading scale in one transaction (SPEC §6.3).
+  Future<void> saveGradeScale(List<GradeRow> rows) async {
+    final Database db = await _openDb();
+    await db.transaction((Transaction txn) async {
+      await txn.delete('grade_scale');
+      for (final GradeRow row in rows) {
+        await txn.insert('grade_scale', {
+          'letter': row.letter.trim(),
+          'min_percent': row.minPercent,
+          'points': row.points,
+        });
+      }
+    });
+  }
+
+  /// Saves a course's actual grade, e.g. "B+", "W" or "I".
+  /// Null clears it, so the course goes back to its projection.
+  Future<void> setActualGrade(int courseId, String? grade) async {
+    final Database db = await _openDb();
+    await db.update(
+      'courses',
+      {'actual_grade': grade},
+      where: 'id = ?',
+      whereArgs: [courseId],
+    );
+  }
+
+  /// Returns previous semesters (or transcript lines) in the order they were added.
+  Future<List<PrevSemester>> getPrevSemesters() async {
+    final Database db = await _openDb();
+    final List<Map<String, Object?>> rows = await db.query(
+      'prev_semesters',
+      orderBy: 'id',
+    );
+    return rows.map(PrevSemester.fromMap).toList();
+  }
+
+  /// Inserts or updates a previous semester. Returns its ID.
+  Future<int> savePrevSemester(PrevSemester semester) async {
+    if (semester.name.trim().isEmpty) {
+      throw ArgumentError('A previous semester needs a name.');
+    }
+    if (semester.gpa < 0 || semester.gpa > 4) {
+      throw ArgumentError('GPA must be from 0 to 4.');
+    }
+    if (semester.creditHours <= 0) {
+      throw ArgumentError('Credit hours must be more than 0.');
+    }
+
+    final Database db = await _openDb();
+    final Map<String, Object?> values = semester.toMap()..remove('id');
+    final int? id = semester.id;
+    if (id == null) {
+      return db.insert('prev_semesters', values);
+    }
+    await db.update('prev_semesters', values, where: 'id = ?', whereArgs: [id]);
+    return id;
+  }
+
+  /// Deletes a previous semester.
+  Future<void> deletePrevSemester(int id) async {
+    final Database db = await _openDb();
+    await db.delete('prev_semesters', where: 'id = ?', whereArgs: [id]);
   }
 }

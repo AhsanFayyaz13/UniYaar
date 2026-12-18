@@ -14,6 +14,7 @@ import '../../repositories/marks_repo.dart';
 import '../../utils/format.dart';
 import 'add_marks_sheet.dart';
 import 'component_form_sheet.dart';
+import 'what_do_i_need_screen.dart';
 
 /// Everything the Marks tab shows, loaded together.
 class _MarksData {
@@ -26,8 +27,9 @@ class _MarksData {
 
 class MarksTab extends StatefulWidget {
   final int courseId;
+  final String courseName;
 
-  const MarksTab({super.key, required this.courseId});
+  const MarksTab({super.key, required this.courseId, required this.courseName});
 
   @override
   State<MarksTab> createState() => _MarksTabState();
@@ -100,6 +102,19 @@ class _MarksTabState extends State<MarksTab> {
     }
   }
 
+  void _openWhatDoINeed(_MarksData data) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) => WhatDoINeedScreen(
+          courseName: widget.courseName,
+          components: data.components,
+          marks: data.marks,
+          scale: data.scale,
+        ),
+      ),
+    );
+  }
+
   Future<void> _deleteMark(Mark mark) async {
     try {
       await _repo!.deleteMark(mark.id!);
@@ -146,6 +161,13 @@ class _MarksTabState extends State<MarksTab> {
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
       children: [
         _buildSummaryCard(summary, data.scale),
+        OutlinedButton.icon(
+          onPressed: data.components.isEmpty
+              ? null
+              : () => _openWhatDoINeed(data),
+          icon: const Icon(Icons.calculate_outlined),
+          label: const Text('What do I need?'),
+        ),
         if (!weightsOk)
           Card(
             color: Theme.of(context).colorScheme.errorContainer,

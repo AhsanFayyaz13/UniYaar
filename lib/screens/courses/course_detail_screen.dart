@@ -149,7 +149,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
         controller: _tabController,
         children: [
           _buildClassesTab(),
-          MarksTab(courseId: _course.id!),
+          MarksTab(courseId: _course.id!, courseName: _course.displayName),
         ],
       ),
       floatingActionButton: _tabController.index == 0

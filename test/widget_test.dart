@@ -10,11 +10,14 @@ import 'package:uniyaar/logic/schedule.dart';
 import 'package:uniyaar/models/attendance_record.dart';
 import 'package:uniyaar/models/class_slot.dart';
 import 'package:uniyaar/models/course.dart';
+import 'package:uniyaar/models/grade_row.dart';
+import 'package:uniyaar/models/prev_semester.dart';
 import 'package:uniyaar/models/task.dart';
 import 'package:uniyaar/repositories/attendance_repo.dart';
 import 'package:uniyaar/repositories/bus_route_repo.dart';
 import 'package:uniyaar/repositories/classroom_repo.dart';
 import 'package:uniyaar/repositories/course_repo.dart';
+import 'package:uniyaar/repositories/marks_repo.dart';
 import 'package:uniyaar/repositories/settings_repo.dart';
 import 'package:uniyaar/repositories/task_repo.dart';
 import 'package:uniyaar/repositories/timetable_editor_repo.dart';
@@ -59,6 +62,7 @@ void main() {
         providers: [
           Provider<SettingsRepo>.value(value: settingsRepo),
           Provider<CourseRepo>.value(value: courseRepo),
+          Provider<MarksRepo>.value(value: _EmptyMarksRepo()),
           Provider<TaskRepo>.value(value: taskRepo),
           Provider<ClassroomSyncCoordinator>.value(value: syncCoordinator),
           Provider<TimetableEditorRepo>.value(value: TimetableEditorRepo()),
@@ -85,11 +89,11 @@ void main() {
       expect(find.widgetWithText(NavigationDestination, label), findsOneWidget);
     }
 
-    // Tap Grades: the Grades screen's message becomes visible.
+    // Tap Grades: with no courses, the Grades screen's empty message shows.
     await tester.tap(find.widgetWithText(NavigationDestination, 'Grades'));
     await tester.pumpAndSettle();
     expect(
-      find.text('Your marks, GPA and CGPA will show here.'),
+      find.text('Add courses and marks to see your GPA and CGPA.'),
       findsOneWidget,
     );
   });
@@ -187,6 +191,7 @@ void main() {
         providers: [
           Provider<SettingsRepo>.value(value: settingsRepo),
           Provider<CourseRepo>.value(value: courseRepo),
+          Provider<MarksRepo>.value(value: _EmptyMarksRepo()),
           Provider<TaskRepo>.value(value: taskRepo),
           Provider<ClassroomSyncCoordinator>.value(value: syncCoordinator),
           Provider<TimetableEditorRepo>.value(value: TimetableEditorRepo()),
@@ -276,6 +281,7 @@ void main() {
         providers: [
           Provider<SettingsRepo>.value(value: settingsRepo),
           Provider<CourseRepo>.value(value: courseRepo),
+          Provider<MarksRepo>.value(value: _EmptyMarksRepo()),
           Provider<TaskRepo>.value(value: taskRepo),
           Provider<ClassroomSyncCoordinator>.value(value: syncCoordinator),
           Provider<TimetableEditorRepo>.value(value: TimetableEditorRepo()),
@@ -313,6 +319,14 @@ class _FakeTimetableRepo extends TimetableRepo {
       classes: classes,
     );
   }
+}
+
+class _EmptyMarksRepo extends MarksRepo {
+  @override
+  Future<List<GradeRow>> getGradeScale() async => [];
+
+  @override
+  Future<List<PrevSemester>> getPrevSemesters() async => [];
 }
 
 class _FakeCourseRepo extends CourseRepo {

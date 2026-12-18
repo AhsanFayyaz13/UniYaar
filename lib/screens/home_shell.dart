@@ -19,6 +19,7 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int _selectedIndex = 0;
   int _todayRefreshKey = 0;
+  int _gradesRefreshKey = 0;
 
   @override
   Widget build(BuildContext context) {
@@ -30,7 +31,7 @@ class _HomeShellState extends State<HomeShell> {
           TodayScreen(key: ValueKey<int>(_todayRefreshKey)),
           const CoursesScreen(),
           const TasksScreen(),
-          const GradesScreen(),
+          GradesScreen(key: ValueKey<int>(_gradesRefreshKey)),
           const MoreScreen(),
         ],
       ),
@@ -40,6 +41,10 @@ class _HomeShellState extends State<HomeShell> {
           setState(() {
             if (index == 0 && _selectedIndex != 0) {
               _todayRefreshKey++;
+            }
+            // Reload Grades so new marks show up in the GPA.
+            if (index == 3 && _selectedIndex != 3) {
+              _gradesRefreshKey++;
             }
             _selectedIndex = index;
           });

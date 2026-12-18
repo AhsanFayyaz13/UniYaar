@@ -102,7 +102,9 @@ void main() {
 Widget _wrap(MarksRepo repo) {
   return Provider<MarksRepo>.value(
     value: repo,
-    child: const MaterialApp(home: Scaffold(body: MarksTab(courseId: 7))),
+    child: const MaterialApp(
+      home: Scaffold(body: MarksTab(courseId: 7, courseName: 'PDC')),
+    ),
   );
 }
 
