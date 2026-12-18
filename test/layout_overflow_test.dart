@@ -20,6 +20,7 @@ import 'package:uniyaar/models/grade_row.dart';
 import 'package:uniyaar/models/mark.dart';
 import 'package:uniyaar/models/prev_semester.dart';
 import 'package:uniyaar/models/task.dart';
+import 'package:uniyaar/providers/theme_provider.dart';
 import 'package:uniyaar/repositories/attendance_repo.dart';
 import 'package:uniyaar/repositories/bus_route_repo.dart';
 import 'package:uniyaar/repositories/classroom_repo.dart';
@@ -244,6 +245,9 @@ Widget _withProviders(Widget child) {
   return MultiProvider(
     providers: [
       Provider<SettingsRepo>.value(value: settingsRepo),
+      ChangeNotifierProvider<ThemeProvider>(
+        create: (_) => ThemeProvider(settingsRepo: settingsRepo),
+      ),
       Provider<CourseRepo>.value(value: courseRepo),
       Provider<MarksRepo>.value(value: _FakeMarksRepo()),
       Provider<TaskRepo>.value(value: taskRepo),
@@ -468,6 +472,11 @@ class _FakeTaskRepo extends TaskRepo {
     _task(12, 'assignment', const Duration(minutes: 40)),
     _task(14, 'project', const Duration(days: 1)),
   ];
+
+  // A long title, to check the "Next due" line wraps instead of overflowing.
+  @override
+  Future<Task?> getNextDue(DateTime now) async =>
+      _task(12, 'assignment', const Duration(minutes: 40));
 
   @override
   Future<List<Task>> getExamTasks() async => [

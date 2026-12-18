@@ -8,6 +8,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../../db/app_database.dart';
 import '../../logic/schedule.dart';
+import '../../providers/theme_provider.dart';
 import '../../repositories/settings_repo.dart';
 import '../../repositories/classroom_repo.dart';
 import '../../repositories/course_repo.dart';
@@ -179,6 +180,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             },
           ),
         ),
+        _buildAppearance(),
         _section('Semester', [
           Form(
             key: _semesterFormKey,
@@ -371,6 +373,53 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ]),
       ],
     );
+  }
+
+  /// System / Light / Dark. The app switches as soon as one is tapped.
+  Widget _buildAppearance() {
+    final ThemeProvider themes = context.watch<ThemeProvider>();
+    return _section('Appearance', [
+      SegmentedButton<ThemeMode>(
+        showSelectedIcon: false,
+        segments: const [
+          ButtonSegment<ThemeMode>(
+            value: ThemeMode.system,
+            icon: Icon(Icons.brightness_auto_outlined),
+            label: Text('System'),
+          ),
+          ButtonSegment<ThemeMode>(
+            value: ThemeMode.light,
+            icon: Icon(Icons.light_mode_outlined),
+            label: Text('Light'),
+          ),
+          ButtonSegment<ThemeMode>(
+            value: ThemeMode.dark,
+            icon: Icon(Icons.dark_mode_outlined),
+            label: Text('Dark'),
+          ),
+        ],
+        selected: {themes.mode},
+        onSelectionChanged: (Set<ThemeMode> selection) =>
+            _changeThemeMode(themes, selection.first),
+      ),
+      const SizedBox(height: 8),
+      const Text('System follows your phone\'s dark mode setting.'),
+    ]);
+  }
+
+  Future<void> _changeThemeMode(ThemeProvider themes, ThemeMode mode) async {
+    try {
+      await themes.setMode(mode);
+    } catch (error) {
+      // The app still switches; only remembering it failed.
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text("Couldn't save the appearance. Try again."),
+          ),
+        );
+      }
+    }
   }
 
   Widget _section(String title, List<Widget> children) {

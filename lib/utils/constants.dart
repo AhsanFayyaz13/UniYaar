@@ -37,6 +37,7 @@ class SettingsKeys {
   static const String prayerCity = 'prayer_city';
   static const String prayerMadhab = 'prayer_madhab';
   static const String setupDone = 'setup_done';
+  static const String themeMode = 'theme_mode'; // 'system' | 'light' | 'dark'
 }
 
 // Attendance modes

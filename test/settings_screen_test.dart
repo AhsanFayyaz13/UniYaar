@@ -17,6 +17,7 @@ import 'package:uniyaar/repositories/timetable_editor_repo.dart';
 import 'package:uniyaar/repositories/timetable_repo.dart';
 import 'package:uniyaar/screens/more/more_screen.dart';
 import 'package:uniyaar/screens/settings/settings_screen.dart';
+import 'package:uniyaar/providers/theme_provider.dart';
 import 'package:uniyaar/services/bus_schedule_service.dart';
 import 'package:uniyaar/services/classroom_service.dart';
 import 'package:uniyaar/services/classroom_sync_coordinator.dart';
@@ -62,6 +63,35 @@ void main() {
       expect(notificationService.rescheduleCount, 1);
     },
   );
+
+  testWidgets('Appearance switches to Dark at once and saves it', (
+    WidgetTester tester,
+  ) async {
+    final _MemorySettingsRepo settingsRepo = _MemorySettingsRepo();
+    final _FakeNotificationService notificationService =
+        _FakeNotificationService(settingsRepo);
+    await tester.pumpWidget(_settingsHost(settingsRepo, notificationService));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Dark'));
+    await tester.pumpAndSettle();
+
+    final BuildContext context = tester.element(find.byType(SettingsScreen));
+    expect(
+      Provider.of<ThemeProvider>(context, listen: false).mode,
+      ThemeMode.dark,
+    );
+    expect(settingsRepo.values[SettingsKeys.themeMode], 'dark');
+  });
+
+  test('Saved appearance text maps to a theme mode', () {
+    expect(themeModeFromSetting('light'), ThemeMode.light);
+    expect(themeModeFromSetting('dark'), ThemeMode.dark);
+    // Nothing saved yet, or something unexpected, follows the phone.
+    expect(themeModeFromSetting(null), ThemeMode.system);
+    expect(themeModeFromSetting('purple'), ThemeMode.system);
+    expect(themeModeToSetting(ThemeMode.dark), 'dark');
+  });
 
   testWidgets('More opens the Settings screen', (WidgetTester tester) async {
     final _MemorySettingsRepo settingsRepo = _MemorySettingsRepo();
@@ -150,6 +180,9 @@ Widget _settingsProviders(
       Provider<TaskRepo>.value(value: taskRepo),
       Provider<ClassroomSyncCoordinator>.value(value: syncCoordinator),
       Provider<NotificationService>.value(value: notificationService),
+      ChangeNotifierProvider<ThemeProvider>(
+        create: (_) => ThemeProvider(settingsRepo: settingsRepo),
+      ),
     ],
     child: MaterialApp(theme: buildAppTheme(), home: home),
   );
@@ -195,6 +228,11 @@ class _MemorySettingsRepo extends SettingsRepo {
   @override
   Future<void> saveSettings(Map<String, String> updates) async {
     values.addAll(updates);
+  }
+
+  @override
+  Future<void> setString(String key, String value) async {
+    values[key] = value;
   }
 }
 

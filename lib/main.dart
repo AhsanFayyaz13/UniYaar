@@ -4,6 +4,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import 'providers/theme_provider.dart';
 import 'repositories/attendance_repo.dart';
 import 'repositories/bus_route_repo.dart';
 import 'repositories/classroom_repo.dart';
@@ -84,15 +85,24 @@ class UniYaarApp extends StatelessWidget {
             notificationService: context.read<NotificationService>(),
           ),
         ),
+        // Settings → Appearance: System, Light or Dark.
+        ChangeNotifierProvider<ThemeProvider>(
+          create: (BuildContext context) =>
+              ThemeProvider(settingsRepo: context.read<SettingsRepo>())..load(),
+        ),
       ],
-      child: MaterialApp(
-        title: appName,
-        debugShowCheckedModeBanner: false,
-        theme: buildAppTheme(),
-        // Dark theme follows the phone's dark mode setting.
-        darkTheme: buildDarkAppTheme(),
-        themeMode: ThemeMode.system,
-        home: const AppStartupGate(),
+      // Rebuilds the app with the new theme when the choice changes.
+      child: Consumer<ThemeProvider>(
+        builder: (BuildContext context, ThemeProvider themes, Widget? child) {
+          return MaterialApp(
+            title: appName,
+            debugShowCheckedModeBanner: false,
+            theme: buildAppTheme(),
+            darkTheme: buildDarkAppTheme(),
+            themeMode: themes.mode,
+            home: const AppStartupGate(),
+          );
+        },
       ),
     );
   }
