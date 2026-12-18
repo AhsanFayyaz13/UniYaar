@@ -49,6 +49,9 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
   final Map<String, double> _creditHours = {};
   bool _showOtherBatches = false;
 
+  /// True when the timetable came from a CSV file, which loses merged cells.
+  bool _fromCsv = false;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -87,6 +90,7 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
           return;
         }
         setState(() {
+          _fromCsv = file.name.toLowerCase().endsWith('.csv');
           _courses = courses;
           _timetableSheets = sheets;
           _timetableSheet = sheets.first;
@@ -404,7 +408,7 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
         children: [
           Text(
             isTimetable ? 'Import your class timetable' : 'Import exam dates',
-            style: Theme.of(context).textTheme.titleLarge,
+            style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(height: 12),
           Card(
@@ -433,7 +437,7 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
       children: [
         Text(
           'What would you like to import?',
-          style: Theme.of(context).textTheme.titleLarge,
+          style: Theme.of(context).textTheme.titleMedium,
         ),
         const SizedBox(height: 12),
         Card(
@@ -487,6 +491,7 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
             children: [
               if (sheets.length > 1)
                 DropdownButtonFormField<String>(
+                  isExpanded: true,
                   initialValue: selectedSheet,
                   decoration: const InputDecoration(labelText: 'Sheet'),
                   items: [
@@ -518,6 +523,7 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
                   },
                 ),
               DropdownButtonFormField<String>(
+                isExpanded: true,
                 initialValue: batches.contains(batch) ? batch : null,
                 decoration: InputDecoration(
                   labelText: isTimetable ? 'Choose your batch' : 'Your batch',
@@ -603,7 +609,9 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (sheet.result.problems.isNotEmpty) _buildProblems(sheet),
+        if (_fromCsv) _buildCsvNote(),
+        if (_problemsFor(sheet, batch).isNotEmpty)
+          _buildProblems(_problemsFor(sheet, batch)),
         Text('Your classes', style: Theme.of(context).textTheme.titleMedium),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
@@ -703,6 +711,7 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
           children: [
             Text(code, style: Theme.of(context).textTheme.titleSmall),
             DropdownButtonFormField<int?>(
+              isExpanded: true,
               initialValue:
                   matchingCourses.any(
                     (Course course) => course.id == selectedId,
@@ -733,18 +742,21 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
                 });
               },
             ),
+            const SizedBox(height: 12),
             TextFormField(
               key: ValueKey<String>('name:$code'),
               initialValue: _courseNames[code] ?? suggestion.name,
               decoration: const InputDecoration(labelText: 'Course name'),
               onChanged: (String value) => _courseNames[code] = value,
             ),
+            const SizedBox(height: 12),
             TextFormField(
               key: ValueKey<String>('short:$code'),
               initialValue: _shortNames[code] ?? suggestion.shortName,
               decoration: const InputDecoration(labelText: 'Short name'),
               onChanged: (String value) => _shortNames[code] = value,
             ),
+            const SizedBox(height: 12),
             TextFormField(
               key: ValueKey<String>('credits:$code'),
               initialValue: (_creditHours[code] ?? suggestion.creditHours)
@@ -766,7 +778,39 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
     );
   }
 
-  Widget _buildProblems(ParsedTimetableSheet sheet) {
+  /// The cells we couldn't read in the student's own batch rows (or every
+  /// row when "Add from another row" is on). A stray mark in someone else's
+  /// row doesn't affect this student, so it isn't shown to them.
+  List<TimetableParseProblem> _problemsFor(
+    ParsedTimetableSheet sheet,
+    String batch,
+  ) {
+    return [
+      for (final TimetableParseProblem problem in sheet.result.problems)
+        if (_showOtherBatches ||
+            problem.batch == null ||
+            batchMatches(problem.batch!, batch))
+          problem,
+    ];
+  }
+
+  /// CSV files keep a merged cell's text only in its first cell, so a class
+  /// shared by several sections may be missing for the others, and a class
+  /// merged across two time columns ends one slot early.
+  Widget _buildCsvNote() {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: const Text(
+          'CSV files lose merged cells, so a class shared by several sections '
+          'may be missing and a 2-hour class may show as 1 hour. For the full '
+          'timetable, import the original .xlsx.',
+        ),
+      ),
+    );
+  }
+
+  Widget _buildProblems(List<TimetableParseProblem> problems) {
     return Card(
       color: Theme.of(context).colorScheme.tertiaryContainer,
       child: Padding(
@@ -775,10 +819,10 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              "We couldn't read ${sheet.result.problems.length} cells. "
+              "We couldn't read ${problems.length} cells. "
               "They're listed below. You can add those classes by hand.",
             ),
-            for (final TimetableParseProblem problem in sheet.result.problems)
+            for (final TimetableParseProblem problem in problems)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
                 child: Text(
@@ -853,7 +897,9 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
                 });
               },
             ),
+            const SizedBox(height: 12),
             DropdownButtonFormField<int?>(
+              isExpanded: true,
               initialValue:
                   choices.any((Course course) => course.id == selectedId)
                   ? selectedId

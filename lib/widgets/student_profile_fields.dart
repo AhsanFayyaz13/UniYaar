@@ -62,11 +62,13 @@ class StudentProfileFields extends StatelessWidget {
           decoration: const InputDecoration(labelText: 'Your name'),
           textCapitalization: TextCapitalization.words,
         ),
+        const SizedBox(height: 12),
         TextFormField(
           key: const Key('profileUniversity'),
           controller: controllers.university,
           decoration: const InputDecoration(labelText: 'University'),
         ),
+        const SizedBox(height: 12),
         TextFormField(
           key: const Key('profileProgram'),
           controller: controllers.program,
@@ -76,6 +78,7 @@ class StudentProfileFields extends StatelessWidget {
           ),
           textCapitalization: TextCapitalization.characters,
         ),
+        const SizedBox(height: 12),
         TextFormField(
           key: const Key('profileRegNo'),
           controller: controllers.regNo,

@@ -14,6 +14,7 @@ import '../../utils/constants.dart';
 import '../courses/course_detail_screen.dart';
 import 'days_off_screen.dart';
 import 'timetable_import_screen.dart';
+import '../../widgets/source_badge.dart';
 
 class TimetableScreen extends StatefulWidget {
   const TimetableScreen({super.key});
@@ -152,7 +153,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
       children: [
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           child: Row(
             children: [
               for (int day = DateTime.monday; day <= DateTime.sunday; day++)
@@ -181,7 +182,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
                   ),
                 )
               : ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
                   itemCount: slots.length,
                   itemBuilder: (BuildContext context, int index) {
                     final ClassSlot slot = slots[index];
@@ -207,14 +208,21 @@ class _TimetableScreenState extends State<TimetableScreen> {
                               ? slot.teacher ?? course.displayName
                               : course.displayName,
                         ),
-                        subtitle: Text(
-                          '${slot.startTime}–${slot.endTime}'
-                          '$roomSuffix'
-                          ' · ${slot.kind}',
-                        ),
-                        trailing: Text(
-                          slot.source == sourceImport ? 'imported' : 'manual',
-                          style: Theme.of(context).textTheme.labelSmall,
+                        // The source badge sits under the time, so the
+                        // course name keeps the full width.
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${slot.startTime}–${slot.endTime}'
+                              '$roomSuffix'
+                              ' · ${slot.kind}',
+                            ),
+                            if (slot.source == sourceImport) ...[
+                              const SizedBox(height: 6),
+                              const SourceBadge(label: 'imported'),
+                            ],
+                          ],
                         ),
                         onTap: () => _openCourse(course),
                       ),

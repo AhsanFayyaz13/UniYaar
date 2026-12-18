@@ -131,10 +131,15 @@ class TimetableParseProblem {
   final String text;
   final String reason;
 
+  /// The batch row the cell is in, e.g. "BSCS F23 C", or null if unknown.
+  /// The import screen only shows a student the problems in their batch.
+  final String? batch;
+
   const TimetableParseProblem({
     required this.cell,
     required this.text,
     required this.reason,
+    this.batch,
   });
 
   /// Returns the problem shape used by the expected fixture, for example I77.
@@ -389,6 +394,7 @@ TimetableParseResult _parseGrid(List<List<String?>> rows, int headerIndex) {
             cell: address,
             text: parsed.text,
             reason: 'Not a class (too short)',
+            batch: batch,
           ),
         );
         continue;
@@ -575,6 +581,7 @@ TimetableParseResult _parseList(List<List<String?>> rows, _ListHeader header) {
           ),
           text: '$courseText $timetable'.trim(),
           reason: 'Missing batch, weekday, or class time',
+          batch: batch.isEmpty ? null : batch,
         ),
       );
       continue;
@@ -592,6 +599,7 @@ TimetableParseResult _parseList(List<List<String?>> rows, _ListHeader header) {
           cell: _cellAddress(codeColumn ?? courseColumn, sourceRows[index]),
           text: combined,
           reason: 'Course code was not found',
+          batch: batch,
         ),
       );
       continue;

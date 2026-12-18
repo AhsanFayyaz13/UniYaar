@@ -141,6 +141,7 @@ class _BusRouteFormScreenState extends State<BusRouteFormScreen> {
                 ? 'Enter a route name.'
                 : null,
           ),
+          const SizedBox(height: 12),
           TextFormField(
             controller: _myStopController,
             decoration: const InputDecoration(labelText: 'My stop'),
@@ -149,6 +150,7 @@ class _BusRouteFormScreenState extends State<BusRouteFormScreen> {
                 ? 'Enter your stop.'
                 : null,
           ),
+          const SizedBox(height: 12),
           TextFormField(
             controller: _travelMinutesController,
             decoration: const InputDecoration(
@@ -158,6 +160,7 @@ class _BusRouteFormScreenState extends State<BusRouteFormScreen> {
             validator: (String? value) =>
                 _validateInteger(value, 'Travel time', 0, 240),
           ),
+          const SizedBox(height: 12),
           TextFormField(
             controller: _reminderMinutesController,
             decoration: const InputDecoration(
@@ -167,6 +170,7 @@ class _BusRouteFormScreenState extends State<BusRouteFormScreen> {
             validator: (String? value) =>
                 _validateInteger(value, 'Reminder minutes', 0, 120),
           ),
+          const SizedBox(height: 12),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Route reminders enabled'),
@@ -178,7 +182,7 @@ class _BusRouteFormScreenState extends State<BusRouteFormScreen> {
             },
           ),
           const SizedBox(height: 8),
-          Text('Departures', style: Theme.of(context).textTheme.titleLarge),
+          Text('Departures', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 8),
           for (int index = 0; index < _departures.length; index++)
             _buildDepartureForm(index),
@@ -226,7 +230,9 @@ class _BusRouteFormScreenState extends State<BusRouteFormScreen> {
                 ),
               ],
             ),
+            const SizedBox(height: 12),
             DropdownButtonFormField<String>(
+              isExpanded: true,
               initialValue: departure.direction,
               decoration: const InputDecoration(labelText: 'Direction'),
               items: const [
@@ -246,6 +252,7 @@ class _BusRouteFormScreenState extends State<BusRouteFormScreen> {
                       }
                     },
             ),
+            const SizedBox(height: 12),
             TextFormField(
               controller: departure.stopController,
               decoration: const InputDecoration(labelText: 'Departure stop'),
@@ -255,6 +262,7 @@ class _BusRouteFormScreenState extends State<BusRouteFormScreen> {
                   ? 'Enter the stop for this departure.'
                   : null,
             ),
+            const SizedBox(height: 12),
             TextFormField(
               controller: departure.timeController,
               decoration: const InputDecoration(

@@ -174,6 +174,7 @@ class _ClassroomConnectionCardState extends State<ClassroomConnectionCard> {
                 decoration: const InputDecoration(labelText: 'Course name'),
                 textCapitalization: TextCapitalization.words,
               ),
+              const SizedBox(height: 12),
               TextField(
                 controller: creditHoursController,
                 decoration: const InputDecoration(labelText: 'Credit hours'),
@@ -357,6 +358,7 @@ class _ClassroomConnectionCardState extends State<ClassroomConnectionCard> {
             ),
             const SizedBox(height: 8),
             DropdownButtonFormField<int>(
+              isExpanded: true,
               initialValue: link.courseId,
               decoration: const InputDecoration(
                 labelText: 'Link to UniYaar course',
@@ -374,6 +376,7 @@ class _ClassroomConnectionCardState extends State<ClassroomConnectionCard> {
                   : (int? courseId) =>
                         _startOperation(() => _linkCourse(link, courseId)),
             ),
+            const SizedBox(height: 12),
             if (link.courseId == null)
               Wrap(
                 alignment: WrapAlignment.spaceBetween,

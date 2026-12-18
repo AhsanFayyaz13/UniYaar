@@ -323,6 +323,7 @@ class _BusImportScreenState extends State<BusImportScreen> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: DropdownButtonFormField<String>(
+              isExpanded: true,
               key: ValueKey<String>('sheet:${sheet.name}'),
               initialValue: sheet.name,
               decoration: const InputDecoration(labelText: 'Sheet'),
@@ -351,7 +352,7 @@ class _BusImportScreenState extends State<BusImportScreen> {
             children: [
               Text(
                 'Review departures',
-                style: Theme.of(context).textTheme.titleLarge,
+                style: Theme.of(context).textTheme.titleMedium,
               ),
               if (sheet.result.problems.isNotEmpty)
                 _buildProblems(sheet.result.problems),
@@ -364,7 +365,7 @@ class _BusImportScreenState extends State<BusImportScreen> {
               const SizedBox(height: 16),
               Text(
                 'Route settings',
-                style: Theme.of(context).textTheme.titleLarge,
+                style: Theme.of(context).textTheme.titleMedium,
               ),
               for (final MapEntry<String, _RouteImportDraft> entry
                   in _drafts.entries)
@@ -419,6 +420,7 @@ class _BusImportScreenState extends State<BusImportScreen> {
               const Text('Select at least one departure for this route.')
             else
               DropdownButtonFormField<String>(
+                isExpanded: true,
                 key: ValueKey<String>(
                   'my-stop:${draft.routeName}:${draft.myStop ?? ''}',
                 ),
@@ -441,6 +443,7 @@ class _BusImportScreenState extends State<BusImportScreen> {
               ),
               keyboardType: TextInputType.number,
             ),
+            const SizedBox(height: 12),
             TextFormField(
               controller: draft.reminderMinutesController,
               decoration: const InputDecoration(

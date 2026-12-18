@@ -58,6 +58,16 @@ void main() {
       ClassroomProblem.offline,
     );
     expect(classroomProblemFor(StateError('?')), ClassroomProblem.other);
+    // What a phone reports when Google Cloud has no matching Android client.
+    expect(
+      classroomProblemFor(
+        const GoogleSignInException(
+          code: GoogleSignInExceptionCode.unknownError,
+          description: '[28444] Developer console is not set up correctly.',
+        ),
+      ),
+      ClassroomProblem.notConfigured,
+    );
   });
 
   test('A blocked university gets the SPEC §12 notice word for word', () {

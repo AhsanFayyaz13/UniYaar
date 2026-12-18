@@ -88,6 +88,7 @@ class _CourseFormScreenState extends State<CourseFormScreen> {
                 return null;
               },
             ),
+            const SizedBox(height: 12),
             TextFormField(
               controller: _shortNameController,
               decoration: const InputDecoration(
@@ -95,11 +96,13 @@ class _CourseFormScreenState extends State<CourseFormScreen> {
               ),
               textCapitalization: TextCapitalization.characters,
             ),
+            const SizedBox(height: 12),
             TextFormField(
               controller: _codeController,
               decoration: const InputDecoration(labelText: 'Course code'),
               textCapitalization: TextCapitalization.characters,
             ),
+            const SizedBox(height: 12),
             TextFormField(
               controller: _creditHoursController,
               decoration: const InputDecoration(labelText: 'Credit hours'),
@@ -108,6 +111,7 @@ class _CourseFormScreenState extends State<CourseFormScreen> {
               ),
               validator: _validateCreditHours,
             ),
+            const SizedBox(height: 12),
             TextFormField(
               controller: _instructorController,
               decoration: const InputDecoration(
@@ -115,6 +119,7 @@ class _CourseFormScreenState extends State<CourseFormScreen> {
               ),
               textCapitalization: TextCapitalization.words,
             ),
+            const SizedBox(height: 12),
             TextFormField(
               controller: _roomController,
               decoration: const InputDecoration(labelText: 'Room (optional)'),
@@ -159,6 +164,7 @@ class _CourseFormScreenState extends State<CourseFormScreen> {
               ),
               validator: _validateAttendanceRule,
             ),
+            const SizedBox(height: 12),
             TextFormField(
               controller: _reminderMinutesController,
               decoration: const InputDecoration(

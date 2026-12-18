@@ -75,7 +75,7 @@ class _ComponentFormSheetState extends State<ComponentFormSheet> {
               children: [
                 Text(
                   isNew ? 'Add component' : 'Edit component',
-                  style: Theme.of(context).textTheme.headlineSmall,
+                  style: Theme.of(context).textTheme.titleLarge,
                 ),
                 const SizedBox(height: 16),
                 TextFormField(
@@ -90,6 +90,7 @@ class _ComponentFormSheetState extends State<ComponentFormSheet> {
                       ? 'Enter a name.'
                       : null,
                 ),
+                const SizedBox(height: 12),
                 TextFormField(
                   key: const Key('componentWeight'),
                   controller: _weightController,
@@ -110,6 +111,7 @@ class _ComponentFormSheetState extends State<ComponentFormSheet> {
                     return null;
                   },
                 ),
+                const SizedBox(height: 12),
                 TextFormField(
                   key: const Key('componentPlanned'),
                   controller: _plannedController,

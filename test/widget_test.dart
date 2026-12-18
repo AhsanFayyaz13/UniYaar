@@ -223,15 +223,28 @@ void main() {
     expect(find.text('Classroom'), findsOneWidget);
     expect(find.textContaining('PDC · assignment'), findsOneWidget);
     expect(find.text('Short: attend the next 1'), findsOneWidget);
+    // Today's classes are above the tasks, so scroll back up to them.
+    await tester.scrollUntilVisible(
+      find.text('✓ Present (auto)'),
+      -300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     expect(find.text('✓ Present (auto)'), findsOneWidget);
     expect(attendanceRepo.calls, containsAllInOrder(['materialize', 'meters']));
     expect(find.text('Present'), findsOneWidget);
     expect(find.text('Absent'), findsOneWidget);
     expect(find.text('Cancelled'), findsOneWidget);
 
-    await tester.ensureVisible(find.widgetWithText(TextButton, 'Absent'));
+    // The saved status (present) is shown selected in the segmented button.
+    final SegmentedButton<String> buttons = tester.widget(
+      find.byType(SegmentedButton<String>),
+    );
+    expect(buttons.selected, {'present'});
+
+    await tester.ensureVisible(find.text('Absent'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(TextButton, 'Absent'));
+    await tester.tap(find.text('Absent'));
     await tester.pumpAndSettle();
     expect(attendanceRepo.saved?.status, 'absent');
     expect(attendanceRepo.saved?.source, 'manual');

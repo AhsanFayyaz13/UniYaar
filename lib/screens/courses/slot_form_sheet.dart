@@ -76,10 +76,11 @@ class _SlotFormSheetState extends State<SlotFormSheet> {
               children: [
                 Text(
                   widget.slot == null ? 'Add class time' : 'Edit class time',
-                  style: Theme.of(context).textTheme.headlineSmall,
+                  style: Theme.of(context).textTheme.titleLarge,
                 ),
                 const SizedBox(height: 16),
                 DropdownButtonFormField<int>(
+                  isExpanded: true,
                   initialValue: _weekday,
                   decoration: const InputDecoration(labelText: 'Weekday'),
                   items: [
@@ -112,15 +113,19 @@ class _SlotFormSheetState extends State<SlotFormSheet> {
                   onPressed: _saving ? null : () => _pickTime(isStart: false),
                   child: Text('End: ${_formatTime(_endTime)}'),
                 ),
+                const SizedBox(height: 12),
                 TextFormField(
                   controller: _roomController,
                   decoration: const InputDecoration(labelText: 'Room'),
                 ),
+                const SizedBox(height: 12),
                 TextFormField(
                   controller: _teacherController,
                   decoration: const InputDecoration(labelText: 'Teacher'),
                 ),
+                const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
+                  isExpanded: true,
                   initialValue: _kind,
                   decoration: const InputDecoration(labelText: 'Class type'),
                   items: const [

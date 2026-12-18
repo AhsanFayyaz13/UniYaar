@@ -239,8 +239,10 @@ class _GradingScaleScreenState extends State<GradingScaleScreen> {
             ),
           ),
         ),
+        const SizedBox(height: 8),
         Wrap(
           spacing: 8,
+          runSpacing: 8,
           children: [
             OutlinedButton(
               onPressed: _saving ? null : () => _resetTo(iiuiGradeScale),
@@ -263,7 +265,7 @@ class _GradingScaleScreenState extends State<GradingScaleScreen> {
             SizedBox(width: 48),
           ],
         ),
-        for (int i = 0; i < _rows.length; i++)
+        for (int i = 0; i < _rows.length; i++) ...[
           Row(
             children: [
               Expanded(
@@ -310,6 +312,8 @@ class _GradingScaleScreenState extends State<GradingScaleScreen> {
               ),
             ],
           ),
+          const SizedBox(height: 8),
+        ],
         TextButton.icon(
           onPressed: _saving
               ? null

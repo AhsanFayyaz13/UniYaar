@@ -127,7 +127,7 @@ void main() {
     expect(find.text('Actual grade W · not in GPA · 3 cr'), findsOneWidget);
   });
 
-  testWidgets('Tapping a course saves its actual grade', (
+  testWidgets('The edit button on a course saves its actual grade', (
     WidgetTester tester,
   ) async {
     final _MemoryMarksRepo marksRepo = _MemoryMarksRepo();
@@ -137,7 +137,7 @@ void main() {
     await tester.pumpWidget(_wrap(marksRepo, courseRepo, const GradesScreen()));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('PDC'));
+    await tester.tap(find.byTooltip('Set actual grade'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('I: incomplete (not in GPA)'));
     await tester.pumpAndSettle();
@@ -178,6 +178,9 @@ void main() {
         200,
         scrollable: find.byType(Scrollable).first,
       );
+      // Bring the whole button on screen, not just its top edge.
+      await tester.ensureVisible(find.text('Save scale'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Save scale'));
       await tester.pump();
       expect(find.text('A is in the table twice.'), findsOneWidget);
@@ -204,6 +207,11 @@ void main() {
         200,
         scrollable: find.byType(Scrollable).first,
       );
+      // Wait for the earlier "twice" SnackBar to close, so it doesn't cover
+      // the button, then bring the whole button on screen.
+      await tester.pumpAndSettle(const Duration(seconds: 5));
+      await tester.ensureVisible(find.text('Save scale'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Save scale'));
       await tester.pumpAndSettle();
 

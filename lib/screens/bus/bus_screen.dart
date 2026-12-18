@@ -219,7 +219,7 @@ class _BusScreenState extends State<BusScreen> {
             (BusRoute route) => route.enabled,
           );
           return ListView(
-            padding: const EdgeInsets.only(bottom: 96),
+            padding: const EdgeInsets.only(top: 8, bottom: 96),
             children: [
               BusScheduleCard(week: data.week),
               if (hasEnabledRoute && !data.notificationsEnabled)
@@ -235,11 +235,16 @@ class _BusScreenState extends State<BusScreen> {
           );
         },
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openForm(),
-        icon: const Icon(Icons.add),
-        label: const Text('Add route'),
-      ),
+      floatingActionButton: // The button grows at most 1.3× with large text, so it stays
+          // narrower than the screen.
+          MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 1.3,
+            child: FloatingActionButton.extended(
+              onPressed: () => _openForm(),
+              icon: const Icon(Icons.add),
+              label: const Text('Add route'),
+            ),
+          ),
     );
   }
 
@@ -247,7 +252,7 @@ class _BusScreenState extends State<BusScreen> {
     final int routeId = route.id!;
     final List<BusDeparture> departures = data.departures[routeId] ?? [];
     return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       child: ExpansionTile(
         leading: const Icon(Icons.directions_bus_outlined),
         title: Text(route.name),
@@ -303,7 +308,7 @@ class _BusScreenState extends State<BusScreen> {
 
   Widget _buildNotificationPermissionCard() {
     return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       child: ListTile(
         leading: const Icon(Icons.notifications_off_outlined),
         title: const Text('Bus reminders are turned off'),

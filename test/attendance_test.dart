@@ -192,4 +192,22 @@ void main() {
     expect(meters.single.meter.held, 3);
     expect(meters.single.meter.mustAttend, 2);
   });
+
+  test('The meter keeps the rule it was checked against, for the bar marker', () {
+    final AttendanceMeter strict = calculateAttendance(
+      attended: 19,
+      held: 26,
+      threshold: threshold,
+      strict: true,
+    );
+    expect(strict.threshold, 0.75);
+
+    final AttendanceMeter noClasses = calculateAttendance(
+      attended: 0,
+      held: 0,
+      threshold: 0.8,
+      strict: true,
+    );
+    expect(noClasses.threshold, 0.8);
+  });
 }

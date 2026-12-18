@@ -11,10 +11,15 @@ class BusScheduleCard extends StatelessWidget {
   final List<BusDayPlan> week;
   final bool todayOnly;
 
+  /// Space around the card. The Bus screen uses the default; Today passes
+  /// its own so the card lines up with the other cards there.
+  final EdgeInsetsGeometry margin;
+
   const BusScheduleCard({
     super.key,
     required this.week,
     this.todayOnly = false,
+    this.margin = const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
   });
 
   @override
@@ -32,7 +37,7 @@ class BusScheduleCard extends StatelessWidget {
         : week;
 
     return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      margin: margin,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -84,7 +89,7 @@ class BusScheduleCard extends StatelessWidget {
         children: [
           Text(
             '${DateFormat('EEE').format(day.date)} · ${route.name}: '
-            '$toTime → · $fromTime ←',
+            'to campus $toTime · home $fromTime',
           ),
           if (toCampus?.mayBeLate == true) const Text('You may be late'),
         ],
@@ -118,7 +123,7 @@ class BusScheduleCard extends StatelessWidget {
     } else if (nowMinutes >= lastClassMinutes) {
       message = fromCampus == null
           ? 'No bus home is listed after the last class.'
-          : 'Last class ends ${day.lastClassEnd} → next bus from campus '
+          : 'Last class ends ${day.lastClassEnd}, next bus from campus '
                 '${fromCampus.departure.time}';
     } else {
       message = fromCampus == null

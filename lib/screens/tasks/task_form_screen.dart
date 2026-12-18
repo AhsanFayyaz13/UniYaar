@@ -146,7 +146,7 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
               ..._buildClassroomDetails()
             else
               ..._buildFields(),
-            const SizedBox(height: 8),
+            const SizedBox(height: 12),
             TextFormField(
               controller: _notesController,
               decoration: const InputDecoration(labelText: 'Notes'),
@@ -239,7 +239,9 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
         validator: (String? value) =>
             (value == null || value.trim().isEmpty) ? 'Enter a title.' : null,
       ),
+      const SizedBox(height: 12),
       DropdownButtonFormField<String>(
+        isExpanded: true,
         initialValue: _kind,
         decoration: const InputDecoration(labelText: 'Type'),
         items: [
@@ -257,7 +259,9 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
           }
         },
       ),
+      const SizedBox(height: 12),
       DropdownButtonFormField<int?>(
+        isExpanded: true,
         initialValue: _courseIdIfKnown(),
         decoration: const InputDecoration(labelText: 'Course'),
         items: [
@@ -294,7 +298,8 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
           ),
         ],
       ),
-      if (_kind == 'mid' || _kind == 'final' || _kind == 'presentation')
+      if (_kind == 'mid' || _kind == 'final' || _kind == 'presentation') ...[
+        const SizedBox(height: 8),
         OutlinedButton.icon(
           onPressed: _pickEndTime,
           icon: const Icon(Icons.timelapse),
@@ -304,6 +309,8 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
                 : 'Ends ${_endTime!.format(context)}',
           ),
         ),
+      ],
+      const SizedBox(height: 12),
       TextFormField(
         controller: _locationController,
         decoration: const InputDecoration(

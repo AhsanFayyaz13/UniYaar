@@ -1,6 +1,7 @@
 // Grades tab (SPEC §4 screen 12, US-15, §6.3): each course's % and letter,
 // actual grades (including W and I), projected and actual GPA, projected CGPA
-// with previous semesters, and the IIUI probation notice.
+// with previous semesters, and the IIUI probation notice. Tapping a course
+// opens its Marks tab (What do I need?); the edit button sets the actual grade.
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -15,7 +16,11 @@ import '../../models/prev_semester.dart';
 import '../../repositories/course_repo.dart';
 import '../../repositories/marks_repo.dart';
 import '../../utils/format.dart';
+import '../../utils/theme.dart';
 import '../../widgets/empty_state.dart';
+import '../../widgets/error_state.dart';
+import '../../widgets/section_header.dart';
+import '../courses/course_detail_screen.dart';
 import '../settings/grading_scale_screen.dart';
 import 'prev_semester_sheet.dart';
 
@@ -96,6 +101,16 @@ class _GradesScreenState extends State<GradesScreen> {
     await future;
   }
 
+  /// Try again after an error. The FutureBuilder shows a new error if it
+  /// fails again, so the error isn't thrown any further.
+  Future<void> _retry() async {
+    try {
+      await _reload();
+    } catch (_) {
+      // Shown by the FutureBuilder.
+    }
+  }
+
   Future<void> _openScaleEditor() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -115,6 +130,22 @@ class _GradesScreenState extends State<GradesScreen> {
     );
     if (saved == true && mounted) {
       await _reload();
+    }
+  }
+
+  /// Opens the course on its Marks tab, where the student adds marks and
+  /// opens What do I need?. Reloads afterwards so new marks show in the GPA.
+  Future<void> _openCourseMarks(Course course) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) => CourseDetailScreen(
+          course: course,
+          initialTab: CourseDetailScreen.marksTab,
+        ),
+      ),
+    );
+    if (mounted) {
+      await _retry();
     }
   }
 
@@ -187,18 +218,10 @@ class _GradesScreenState extends State<GradesScreen> {
             return const Center(child: CircularProgressIndicator());
           }
           if (snapshot.hasError || snapshot.data == null) {
-            return Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text("Grades couldn't be loaded."),
-                  const SizedBox(height: 16),
-                  FilledButton(
-                    onPressed: _reload,
-                    child: const Text('Try again'),
-                  ),
-                ],
-              ),
+            debugPrint('Grades could not be loaded: ${snapshot.error}');
+            return ErrorState(
+              title: "Grades couldn't be loaded.",
+              onRetry: _retry,
             );
           }
           return RefreshIndicator(
@@ -213,6 +236,7 @@ class _GradesScreenState extends State<GradesScreen> {
   Widget _buildContent(_GradesData data) {
     if (data.courses.isEmpty && data.prevSemesters.isEmpty) {
       return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
         children: [
           const SizedBox(height: 80),
           const EmptyState(
@@ -255,7 +279,8 @@ class _GradesScreenState extends State<GradesScreen> {
     final double? cgpa = cgpaOf(previous, projectedResult);
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
       children: [
         _buildGpaCard(projectedResult, actualResult, cgpa),
         if (cgpa != null && probationLevel(cgpa) != ProbationLevel.none)
@@ -269,8 +294,7 @@ class _GradesScreenState extends State<GradesScreen> {
               title: Text(probationNotice(probationLevel(cgpa), cgpa)),
             ),
           ),
-        const SizedBox(height: 12),
-        Text('This semester', style: Theme.of(context).textTheme.titleLarge),
+        const SectionHeader(title: 'This semester'),
         if (data.courses.isEmpty)
           const Card(child: ListTile(title: Text('No courses this semester.'))),
         for (final _CourseGrade row in data.courses)
@@ -283,21 +307,10 @@ class _GradesScreenState extends State<GradesScreen> {
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Previous semesters',
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-            ),
-            TextButton.icon(
-              onPressed: () => _openPrevSemester(),
-              icon: const Icon(Icons.add),
-              label: const Text('Add'),
-            ),
-          ],
+        SectionHeader(
+          title: 'Previous semesters',
+          actionLabel: 'Add',
+          onAction: () => _openPrevSemester(),
         ),
         if (data.prevSemesters.isEmpty)
           const Card(
@@ -325,12 +338,18 @@ class _GradesScreenState extends State<GradesScreen> {
     );
   }
 
+  /// The GPA summary at the top, in the app's main colour so it stands out.
   Widget _buildGpaCard(GpaResult projected, GpaResult actual, double? cgpa) {
+    final ColorScheme colors = Theme.of(context).colorScheme;
     String show(double? value) =>
         value == null ? '–' : value.toStringAsFixed(2);
     return Card(
+      color: colors.primaryContainer,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(appCornerRadius),
+      ),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 8),
         child: Row(
           children: [
             _stat('Projected GPA', show(projected.gpa)),
@@ -343,14 +362,25 @@ class _GradesScreenState extends State<GradesScreen> {
   }
 
   Widget _stat(String label, String value) {
+    final Color textColor = Theme.of(context).colorScheme.onPrimaryContainer;
     return Expanded(
       child: Column(
         children: [
-          Text(value, style: Theme.of(context).textTheme.headlineSmall),
+          // The number stays on one line and shrinks if there's no room.
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              value,
+              style: Theme.of(context).textTheme.headlineMedium
+                  ?.copyWith(color: textColor, fontWeight: FontWeight.w700),
+            ),
+          ),
+          const SizedBox(height: 2),
           Text(
             label,
             textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodySmall,
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: textColor),
           ),
         ],
       ),
@@ -385,8 +415,12 @@ class _GradesScreenState extends State<GradesScreen> {
         ),
         title: Text(course.displayName),
         subtitle: Text('$detail · $credits'),
-        trailing: const Icon(Icons.edit_outlined),
-        onTap: () => _chooseActualGrade(course, scale),
+        trailing: IconButton(
+          tooltip: 'Set actual grade',
+          icon: const Icon(Icons.edit_outlined),
+          onPressed: () => _chooseActualGrade(course, scale),
+        ),
+        onTap: () => _openCourseMarks(course),
       ),
     );
   }

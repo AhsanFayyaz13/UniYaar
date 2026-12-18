@@ -1,6 +1,7 @@
-// Today tab (US-6): greeting, date and semester week, exam countdown,
-// "Add your marks" prompts, next class, bus, Classroom status, tasks due soon
-// and today's classes with attendance buttons.
+// Today tab (US-6): greeting, date and semester week bar, exam countdown,
+// "Add your marks" prompts, the next class card, today's classes with
+// Present / Absent / Cancelled buttons, tasks due soon, bus, attendance
+// meters (short courses first) and a "+" button to add a task.
 
 import 'dart:async';
 
@@ -13,6 +14,7 @@ import '../../logic/attendance.dart';
 import '../../logic/bus_schedule.dart';
 import '../../logic/exams.dart';
 import '../../logic/semester.dart';
+import '../../logic/time_labels.dart';
 import '../../models/attendance_record.dart';
 import '../../models/component.dart';
 import '../../models/course.dart';
@@ -33,7 +35,11 @@ import '../../utils/theme.dart';
 import '../../widgets/attendance_meter_card.dart';
 import '../../widgets/bus_schedule_card.dart';
 import '../../widgets/classroom_reconnect_banner.dart';
+import '../../widgets/error_state.dart';
+import '../../widgets/section_header.dart';
+import '../../widgets/source_badge.dart';
 import '../grades/add_marks_sheet.dart';
+import '../tasks/task_form_screen.dart';
 
 class TodayScreen extends StatefulWidget {
   const TodayScreen({super.key});
@@ -235,10 +241,18 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
     }
   }
 
-  void _refresh() {
+  /// Reloads everything on Today. Returns when loading is done, so
+  /// pull-to-refresh can hide its spinner at the right time.
+  Future<void> _refresh() async {
+    final Future<_TodaySummary> next = _loadToday();
     setState(() {
-      _todaySummary = _loadToday();
+      _todaySummary = next;
     });
+    try {
+      await next;
+    } catch (_) {
+      // The FutureBuilder shows the error; nothing else to do here.
+    }
   }
 
   Future<void> _markAttendance(
@@ -270,6 +284,17 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _addTask() async {
+    final bool? saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (BuildContext context) => const TaskFormScreen(),
+      ),
+    );
+    if (saved == true && mounted) {
+      await _refresh();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -283,31 +308,183 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
           ),
         ],
       ),
+      // The "+" button from US-6: adds a task.
+      floatingActionButton: FloatingActionButton(
+        tooltip: 'Add task',
+        onPressed: _addTask,
+        child: const Icon(Icons.add),
+      ),
       body: FutureBuilder<_TodaySummary>(
         future: _todaySummary,
         builder: (BuildContext context, AsyncSnapshot<_TodaySummary> snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
+          final bool loading = snapshot.connectionState != ConnectionState.done;
+          if (loading && !snapshot.hasData) {
             return const Center(child: CircularProgressIndicator());
           }
-          if (snapshot.hasError) {
-            return _buildError(context, snapshot.error!);
+          if (!loading && snapshot.hasError) {
+            debugPrint('Today could not be loaded: ${snapshot.error}');
+            return ErrorState(
+              title: 'Today could not be loaded.',
+              onRetry: _refresh,
+            );
           }
           final _TodaySummary? summary = snapshot.data;
           if (summary == null) {
-            return _buildError(
-              context,
-              StateError('Today could not be loaded.'),
+            return ErrorState(
+              title: 'Today could not be loaded.',
+              onRetry: _refresh,
             );
           }
-          return _buildSummary(context, summary);
+          // While reloading, keep showing the old data with a thin bar on top,
+          // so the screen doesn't flash a spinner after every tap.
+          return Column(
+            children: [
+              SizedBox(
+                height: 2,
+                child: loading ? const LinearProgressIndicator() : null,
+              ),
+              Expanded(
+                child: RefreshIndicator(
+                  onRefresh: _refresh,
+                  child: _buildSummary(context, summary),
+                ),
+              ),
+            ],
+          );
         },
       ),
+    );
+  }
+
+  Widget _buildSummary(BuildContext context, _TodaySummary summary) {
+    final ScheduledClass? nextClass = _findNextClass(summary);
+    final _TodayExtras extras = summary.extras;
+
+    // Short courses first, so attendance alerts are at the top.
+    final List<CourseAttendance> meters = [...summary.meters];
+    meters.sort((CourseAttendance a, CourseAttendance b) {
+      final int aShort = a.meter.held > 0 && !a.meter.isOkay ? 0 : 1;
+      final int bShort = b.meter.held > 0 && !b.meter.isOkay ? 0 : 1;
+      return aShort.compareTo(bShort);
+    });
+
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
+      children: [
+        _buildHeader(context, summary),
+        _buildExamChips(context, summary),
+        if (extras.needsReconnect) ...[
+          const SizedBox(height: 8),
+          ClassroomReconnectBanner(onReturn: _refresh),
+        ],
+        if (_classroomSyncError != null && !extras.needsReconnect) ...[
+          const SizedBox(height: 8),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.cloud_off_outlined),
+              title: const Text('Classroom could not sync'),
+              subtitle: Text(
+                classroomProblemMessage(
+                  classroomProblemFor(_classroomSyncError!),
+                ),
+              ),
+            ),
+          ),
+        ],
+        for (final _MarksPrompt prompt in extras.marksPrompts)
+          _buildMarksPromptCard(context, prompt, summary.courseNames),
+        const SizedBox(height: 12),
+        _buildNextClassCard(context, nextClass, summary.now),
+        const SectionHeader(title: "Today's classes"),
+        if (summary.schedule.classes.isEmpty)
+          _buildQuietCard(
+            context,
+            Icons.weekend_outlined,
+            'No classes scheduled today.',
+          )
+        else
+          for (final ScheduledClass scheduledClass in summary.schedule.classes)
+            _buildClassCard(context, scheduledClass, summary.now),
+        const SectionHeader(title: 'Due in the next 3 days'),
+        if (summary.dueTasks.isEmpty)
+          _buildQuietCard(
+            context,
+            Icons.task_alt,
+            'No tasks due in the next 3 days.',
+          )
+        else
+          for (final Task task in summary.dueTasks)
+            _buildDueTaskCard(context, task, summary),
+        const SectionHeader(title: 'Bus'),
+        BusScheduleCard(
+          week: summary.busWeek,
+          todayOnly: true,
+          margin: const EdgeInsets.symmetric(vertical: 4),
+        ),
+        if (meters.isNotEmpty) ...[
+          const SectionHeader(title: 'Attendance'),
+          for (final CourseAttendance courseAttendance in meters)
+            AttendanceMeterCard(courseAttendance: courseAttendance),
+        ],
+      ],
+    );
+  }
+
+  /// Greeting, date and "Week N of M" with a bar showing how far into the
+  /// semester we are (US-6).
+  Widget _buildHeader(BuildContext context, _TodaySummary summary) {
+    final ThemeData theme = Theme.of(context);
+    final String date = DateFormat('EEEE, d MMMM').format(summary.now);
+    final int week = semesterWeekNumber(
+      summary.now,
+      summary.schedule.semesterStart,
+    );
+    final int totalWeeks = semesterWeekCount(
+      summary.schedule.semesterStart,
+      summary.schedule.semesterEnd,
+    );
+    final String name = summary.extras.studentName;
+
+    // Before the semester starts the week can be 0 or less, and after it ends
+    // it can be more than the total, so the bar is kept between 0 and 1.
+    double progress = 0;
+    if (totalWeeks > 0) {
+      progress = (week / totalWeeks).clamp(0, 1).toDouble();
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (name.isNotEmpty)
+          Text(
+            'Assalam o Alaikum, $name',
+            style: theme.textTheme.headlineSmall,
+          ),
+        Text(
+          date,
+          style: name.isEmpty
+              ? theme.textTheme.headlineSmall
+              : theme.textTheme.titleMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+        ),
+        const SizedBox(height: 10),
+        // Text above the bar (not beside it), so it fits at any text size.
+        Text('Week $week of $totalWeeks', style: theme.textTheme.labelLarge),
+        const SizedBox(height: 6),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(4),
+          child: LinearProgressIndicator(value: progress, minHeight: 6),
+        ),
+      ],
     );
   }
 
   /// Exam countdown chips (US-14): the next exam, and "Finals expected from"
   /// when no finals task exists yet (IIUI week 17, SPEC §6.0).
   Widget _buildExamChips(BuildContext context, _TodaySummary summary) {
+    final ColorScheme colors = Theme.of(context).colorScheme;
     final List<Widget> chips = [];
     final Task? exam = summary.extras.nextExam;
     if (exam != null) {
@@ -322,20 +499,22 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
           ? 'tomorrow'
           : 'in $days days';
       chips.add(
-        Chip(
-          avatar: const Icon(Icons.event_note, size: 18),
-          label: Text('$course ${exam.kind} $when'),
+        _buildInfoPill(
+          icon: Icons.event_note,
+          text: '$course ${exam.kind} $when',
+          background: colors.tertiaryContainer,
+          foreground: colors.onTertiaryContainer,
         ),
       );
     }
     final DateTime? finals = summary.extras.finalsExpected;
     if (finals != null) {
       chips.add(
-        Chip(
-          avatar: const Icon(Icons.flag_outlined, size: 18),
-          label: Text(
-            'Finals expected from ${DateFormat('d MMM').format(finals)}',
-          ),
+        _buildInfoPill(
+          icon: Icons.flag_outlined,
+          text: 'Finals expected from ${DateFormat('d MMM').format(finals)}',
+          background: colors.surfaceContainerHighest,
+          foreground: colors.onSurfaceVariant,
         ),
       );
     }
@@ -343,8 +522,35 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
       return const SizedBox.shrink();
     }
     return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Wrap(spacing: 8, runSpacing: 4, children: chips),
+      padding: const EdgeInsets.only(top: 12),
+      child: Wrap(spacing: 8, runSpacing: 6, children: chips),
+    );
+  }
+
+  /// A rounded tag with an icon, like a chip, but its text wraps onto a
+  /// second line instead of being cut off (long course names).
+  Widget _buildInfoPill({
+    required IconData icon,
+    required String text,
+    required Color background,
+    required Color foreground,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 18, color: foreground),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(text, style: TextStyle(color: foreground)),
+          ),
+        ],
+      ),
     );
   }
 
@@ -354,144 +560,85 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
     _MarksPrompt prompt,
     Map<int, String> courseNames,
   ) {
+    final ColorScheme colors = Theme.of(context).colorScheme;
     final String course =
         courseNames[prompt.exam.courseId] ?? prompt.exam.title;
     final String kind = prompt.exam.kind == 'final' ? 'final' : 'mid';
     return Card(
-      child: ListTile(
-        leading: const Icon(Icons.edit_note),
-        title: Text(
-          'How did your $course $kind go? Add your marks so What do I need? '
-          'stays accurate.',
-        ),
-        trailing: TextButton(
-          onPressed: () => _openAddMarks(prompt),
-          child: const Text('Add marks'),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildError(BuildContext context, Object error) {
-    return Center(
+      color: colors.secondaryContainer,
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
         child: Column(
-          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Icon(Icons.error_outline, size: 40),
-            const SizedBox(height: 12),
-            const Text('Today could not be loaded.'),
-            const SizedBox(height: 8),
-            Text('$error', textAlign: TextAlign.center),
-            const SizedBox(height: 16),
-            FilledButton(onPressed: _refresh, child: const Text('Try again')),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.edit_note, color: colors.onSecondaryContainer),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'How did your $course $kind go? Add your marks so What do '
+                    'I need? stays accurate.',
+                    style: TextStyle(color: colors.onSecondaryContainer),
+                  ),
+                ),
+              ],
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: () => _openAddMarks(prompt),
+                child: const Text('Add marks'),
+              ),
+            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildSummary(BuildContext context, _TodaySummary summary) {
-    final String date = DateFormat('EEE, d MMM').format(summary.now);
-    final int week = semesterWeekNumber(
-      summary.now,
-      summary.schedule.semesterStart,
-    );
-    final int totalWeeks = semesterWeekCount(
-      summary.schedule.semesterStart,
-      summary.schedule.semesterEnd,
-    );
-    final ScheduledClass? nextClass = _findNextClass(summary);
-
-    final _TodayExtras extras = summary.extras;
-
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-      children: [
-        if (extras.studentName.isNotEmpty)
-          Text(
-            'Assalam o Alaikum, ${extras.studentName}',
-            style: Theme.of(context).textTheme.headlineSmall,
-          ),
-        Text(
-          '$date · Week $week of $totalWeeks',
-          style: Theme.of(context).textTheme.titleMedium,
-        ),
-        _buildExamChips(context, summary),
-        if (extras.needsReconnect) ClassroomReconnectBanner(onReturn: _refresh),
-        for (final _MarksPrompt prompt in extras.marksPrompts)
-          _buildMarksPromptCard(context, prompt, summary.courseNames),
-        const SizedBox(height: 16),
-        _buildNextClassCard(context, nextClass, summary.now),
-        const SizedBox(height: 20),
-        BusScheduleCard(week: summary.busWeek, todayOnly: true),
-        if (_classroomSyncError != null && !extras.needsReconnect) ...[
-          const SizedBox(height: 12),
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.cloud_off_outlined),
-              title: const Text('Classroom could not sync'),
-              subtitle: Text(
-                classroomProblemMessage(
-                  classroomProblemFor(_classroomSyncError!),
-                ),
+  /// A small card for an empty section, e.g. "No classes scheduled today."
+  Widget _buildQuietCard(BuildContext context, IconData icon, String text) {
+    final ColorScheme colors = Theme.of(context).colorScheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            Icon(icon, color: colors.onSurfaceVariant),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                text,
+                style: TextStyle(color: colors.onSurfaceVariant),
               ),
             ),
-          ),
-        ],
-        const SizedBox(height: 12),
-        Text(
-          'Due in the next 3 days',
-          style: Theme.of(context).textTheme.titleLarge,
+          ],
         ),
-        const SizedBox(height: 8),
-        if (summary.dueTasks.isEmpty)
-          const Card(
-            child: Padding(
-              padding: EdgeInsets.all(16),
-              child: Text('No tasks due in the next 3 days.'),
-            ),
-          )
-        else
-          for (final Task task in summary.dueTasks)
-            _buildDueTaskCard(context, task, summary.courseNames),
-        const SizedBox(height: 12),
-        Text("Today's classes", style: Theme.of(context).textTheme.titleLarge),
-        const SizedBox(height: 8),
-        if (summary.schedule.classes.isEmpty)
-          const Card(
-            child: Padding(
-              padding: EdgeInsets.all(20),
-              child: Text('No classes scheduled today.'),
-            ),
-          )
-        else
-          for (final ScheduledClass scheduledClass in summary.schedule.classes)
-            _buildClassCard(context, scheduledClass, summary.now),
-        if (summary.meters.isNotEmpty) ...[
-          const SizedBox(height: 20),
-          Text('Attendance', style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 8),
-          for (final CourseAttendance courseAttendance in summary.meters)
-            AttendanceMeterCard(courseAttendance: courseAttendance),
-        ],
-      ],
+      ),
     );
   }
 
   Widget _buildDueTaskCard(
     BuildContext context,
     Task task,
-    Map<int, String> courseNames,
+    _TodaySummary summary,
   ) {
-    final String due = DateFormat('EEE, d MMM · HH:mm')
-        .format(DateTime.parse(task.dueAt));
+    final StatusColors status = StatusColors.of(context);
+    final ColorScheme colors = Theme.of(context).colorScheme;
     final String? courseName = task.courseId == null
         ? null
-        : courseNames[task.courseId];
-    final String subtitle = [?courseName, task.kind, due].join(' · ');
+        : summary.courseNames[task.courseId];
+    final String subtitle = [?courseName, task.kind].join(' · ');
     final bool fromClassroom = task.source == sourceClassroom;
+    final DueLabel due = dueLabel(DateTime.parse(task.dueAt), summary.now);
+    final Color dueColor = switch (due.urgency) {
+      DueUrgency.overdue => status.danger,
+      DueUrgency.soon => status.warning,
+      DueUrgency.later => colors.onSurfaceVariant,
+    };
+    final SourceBadge? badge = SourceBadge.forSource(task.source);
 
     return Card(
       child: ListTile(
@@ -500,10 +647,18 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
           semanticLabel: fromClassroom ? 'From Google Classroom' : 'Task',
         ),
         title: Text(task.title),
-        subtitle: Text(subtitle),
-        trailing: fromClassroom
-            ? const Text('Classroom', style: TextStyle(fontSize: 12))
-            : null,
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(subtitle),
+            const SizedBox(height: 2),
+            Text(
+              due.text,
+              style: TextStyle(color: dueColor, fontWeight: FontWeight.w600),
+            ),
+            if (badge != null) ...[const SizedBox(height: 6), badge],
+          ],
+        ),
         onTap: task.link == null ? null : () => _openTaskLink(task),
       ),
     );
@@ -531,43 +686,85 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
     return null;
   }
 
+  /// The big "Next class" card at the top, in the course's colour, with a
+  /// countdown ("in 12 min" or "Now"), time, room and teacher (US-6).
   Widget _buildNextClassCard(
     BuildContext context,
     ScheduledClass? scheduledClass,
     DateTime now,
   ) {
-    String message;
+    final ThemeData theme = Theme.of(context);
     if (scheduledClass == null) {
-      message = 'No more classes today.';
-    } else {
-      final DateTime start = scheduledClass.occurrence.startsAt;
-      final DateTime end = scheduledClass.occurrence.endsAt;
-      final bool inProgress = !now.isBefore(start) && now.isBefore(end);
-      final String status = inProgress
-          ? 'Now'
-          : 'in ${_minutesUntil(start, now)} min';
-      final String room = scheduledClass.room == null
-          ? ''
-          : ' · ${scheduledClass.room}';
-      message =
-          '${scheduledClass.displayName} · $status · '
-          '${_time(start)}–${_time(end)}$room';
+      return _buildQuietCard(
+        context,
+        Icons.check_circle_outline,
+        'No more classes today.',
+      );
     }
 
+    final Color courseColor = Color(scheduledClass.course.color);
+    final DateTime start = scheduledClass.occurrence.startsAt;
+    final DateTime end = scheduledClass.occurrence.endsAt;
+    final String countdown = countdownLabel(start.difference(now));
+    final List<String> details = [
+      '${_time(start)}–${_time(end)}',
+      ?scheduledClass.room,
+      ?scheduledClass.teacher,
+    ];
+
     return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Next class', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 8),
-            Text(message, style: Theme.of(context).textTheme.titleLarge),
-            if (scheduledClass?.teacher != null) ...[
+      clipBehavior: Clip.antiAlias,
+      child: _CourseStripe(
+        color: courseColor,
+        width: 6,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Next class',
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  // Flexible so the countdown wraps instead of overflowing
+                  // with very large text.
+                  Flexible(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.primaryContainer,
+                        borderRadius: BorderRadius.circular(appCornerRadius),
+                      ),
+                      child: Text(
+                        countdown,
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          color: theme.colorScheme.onPrimaryContainer,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                scheduledClass.displayName,
+                style: theme.textTheme.headlineSmall,
+              ),
               const SizedBox(height: 4),
-              Text(scheduledClass!.teacher!),
+              Text(details.join(' · ')),
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -578,107 +775,117 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
     ScheduledClass scheduledClass,
     DateTime now,
   ) {
+    final ThemeData theme = Theme.of(context);
+    final StatusColors statusColors = StatusColors.of(context);
     final AttendanceRecord? attendance = scheduledClass.attendance;
+    final bool cancelled = attendance?.status == 'cancelled';
     final ClassStatus status = _statusFor(scheduledClass, now);
-    final Color statusColor = attendance?.status == 'cancelled'
-        ? AppColors.danger
+    final Color statusColor = cancelled
+        ? statusColors.danger
         : switch (status) {
-            ClassStatus.now => AppColors.seed,
-            ClassStatus.finished => Theme.of(context).colorScheme.outline,
-            ClassStatus.upcoming => AppColors.success,
+            ClassStatus.now => theme.colorScheme.primary,
+            ClassStatus.finished => theme.colorScheme.onSurfaceVariant,
+            ClassStatus.upcoming => statusColors.success,
           };
-    final String room = scheduledClass.room == null
-        ? ''
-        : ' · ${scheduledClass.room}';
-    final String teacher = scheduledClass.teacher == null
-        ? ''
-        : ' · ${scheduledClass.teacher}';
-
-    final String attendanceLabel = _attendanceLabel(attendance);
+    final List<String> details = [
+      '${_time(scheduledClass.occurrence.startsAt)}–'
+          '${_time(scheduledClass.occurrence.endsAt)}',
+      ?scheduledClass.room,
+      ?scheduledClass.teacher,
+    ];
+    final bool autoPresent =
+        attendance?.source == sourceAuto && attendance?.status == 'present';
+    final bool isClass = scheduledClass.occurrence.slot.kind != slotKindEvent;
 
     return Card(
-      child: Column(
-        children: [
-          ListTile(
-            leading: Container(
-              width: 5,
-              height: 48,
-              decoration: BoxDecoration(
-                color: Color(scheduledClass.course.color),
-                borderRadius: BorderRadius.circular(4),
-              ),
-            ),
-            title: Text(scheduledClass.displayName),
-            subtitle: Text(
-              '${_time(scheduledClass.occurrence.startsAt)}–'
-              '${_time(scheduledClass.occurrence.endsAt)}$room$teacher',
-            ),
-            trailing: Column(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  attendance?.status == 'cancelled'
-                      ? 'Cancelled'
-                      : status.label,
-                  style: TextStyle(color: statusColor),
-                ),
-                if (scheduledClass.occurrence.slot.source == sourceImport)
-                  const Text('imported', style: TextStyle(fontSize: 11)),
-                if (attendance?.source == sourceAuto)
-                  const Text('auto', style: TextStyle(fontSize: 11)),
-              ],
-            ),
-          ),
-          if (attendance != null)
-            Padding(
-              padding: const EdgeInsets.only(left: 16, right: 16, bottom: 8),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(attendanceLabel),
-              ),
-            ),
-          if (scheduledClass.occurrence.slot.kind != slotKindEvent)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-              child: Wrap(
-                spacing: 4,
+      clipBehavior: Clip.antiAlias,
+      child: _CourseStripe(
+        color: Color(scheduledClass.course.color),
+        width: 5,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
                 children: [
-                  TextButton(
-                    onPressed: () => _markAttendance(scheduledClass, 'present'),
-                    child: const Text('Present'),
+                  Expanded(
+                    child: Text(
+                      scheduledClass.displayName,
+                      style: theme.textTheme.titleMedium,
+                    ),
                   ),
-                  TextButton(
-                    onPressed: () => _markAttendance(scheduledClass, 'absent'),
-                    child: const Text('Absent'),
-                  ),
-                  TextButton(
-                    onPressed: () =>
-                        _markAttendance(scheduledClass, 'cancelled'),
-                    child: const Text('Cancelled'),
+                  const SizedBox(width: 8),
+                  // Not flexible: the label is one short word, so the course
+                  // name gets all the remaining width.
+                  Text(
+                    cancelled ? 'Cancelled' : status.label,
+                    style: TextStyle(
+                      color: statusColor,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ],
               ),
-            ),
-        ],
+              const SizedBox(height: 2),
+              Text(
+                details.join(' · '),
+                style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+              ),
+              if (scheduledClass.occurrence.slot.source == sourceImport ||
+                  autoPresent) ...[
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (scheduledClass.occurrence.slot.source == sourceImport)
+                      const SourceBadge(label: 'imported'),
+                    if (autoPresent)
+                      Text(
+                        '✓ Present (auto)',
+                        style: TextStyle(color: statusColors.success),
+                      ),
+                  ],
+                ),
+              ],
+              if (isClass) ...[
+                const SizedBox(height: 10),
+                _buildAttendanceButtons(scheduledClass),
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }
 
-  String _attendanceLabel(AttendanceRecord? attendance) {
-    if (attendance == null) {
-      return '';
-    }
-    if (attendance.source == sourceAuto && attendance.status == 'present') {
-      return '✓ Present (auto)';
-    }
-    return switch (attendance.status) {
-      'present' => 'Present',
-      'absent' => 'Absent',
-      'cancelled' => 'Cancelled',
-      _ => throw StateError('The attendance record has an invalid status.'),
-    };
+  /// Present / Absent / Cancelled as one segmented button. The saved status
+  /// is shown filled in, so the student can see what they picked.
+  Widget _buildAttendanceButtons(ScheduledClass scheduledClass) {
+    final String? saved = scheduledClass.attendance?.status;
+    return SizedBox(
+      width: double.infinity,
+      child: SegmentedButton<String>(
+        showSelectedIcon: false,
+        emptySelectionAllowed: true,
+        selected: saved == null ? <String>{} : <String>{saved},
+        onSelectionChanged: (Set<String> selection) {
+          // Tapping the already selected button gives an empty set; there's
+          // nothing to change then.
+          if (selection.isEmpty) {
+            return;
+          }
+          _markAttendance(scheduledClass, selection.first);
+        },
+        segments: const [
+          ButtonSegment<String>(value: 'present', label: Text('Present')),
+          ButtonSegment<String>(value: 'absent', label: Text('Absent')),
+          ButtonSegment<String>(value: 'cancelled', label: Text('Cancelled')),
+        ],
+      ),
+    );
   }
 
   ClassStatus _statusFor(ScheduledClass scheduledClass, DateTime now) {
@@ -695,10 +902,32 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
     return '${value.hour.toString().padLeft(2, '0')}:'
         '${value.minute.toString().padLeft(2, '0')}';
   }
+}
 
-  int _minutesUntil(DateTime time, DateTime now) {
-    final int seconds = time.difference(now).inSeconds;
-    return (seconds + 59) ~/ 60;
+/// A coloured line down the left side of a card, in the course's colour.
+/// A left border is used (not a Row with a coloured box) so the card's
+/// height always fits its content, whatever the text size.
+class _CourseStripe extends StatelessWidget {
+  final Color color;
+  final double width;
+  final Widget child;
+
+  const _CourseStripe({
+    required this.color,
+    required this.width,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(
+          left: BorderSide(color: color, width: width),
+        ),
+      ),
+      child: child,
+    );
   }
 }
 

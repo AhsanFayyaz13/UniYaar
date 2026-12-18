@@ -1,11 +1,13 @@
 // Tasks tab (SPEC §4 screen 9, US-11–US-13): Upcoming and Done tabs, a
 // Classroom filter, "New" badges on new Classroom tasks, ticking tasks off,
 // adding your own tasks, and a Reconnect banner when the Google sign-in expired.
+// Upcoming tasks show "Due tomorrow 14:00" (amber) or "Overdue" (red).
 
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../logic/time_labels.dart';
 import '../../models/course.dart';
 import '../../models/task.dart';
 import '../../repositories/course_repo.dart';
@@ -15,7 +17,11 @@ import '../../services/classroom_service.dart';
 import '../../services/classroom_sync_coordinator.dart';
 import '../../services/notification_service.dart';
 import '../../utils/constants.dart';
+import '../../utils/theme.dart';
 import '../../widgets/classroom_reconnect_banner.dart';
+import '../../widgets/empty_state.dart';
+import '../../widgets/error_state.dart';
+import '../../widgets/source_badge.dart';
 import 'task_form_screen.dart';
 
 class TasksScreen extends StatefulWidget {
@@ -182,40 +188,40 @@ class _TasksScreenState extends State<TasksScreen> {
                 children: [
                   _buildTaskList(
                     _upcomingTasks,
-                    emptyMessage: 'No upcoming tasks.',
+                    emptyTitle: 'No upcoming tasks.',
+                    emptyMessage:
+                        'Tap Add task, or connect Google Classroom in More.',
                   ),
                   _buildTaskList(
                     _doneTasks,
-                    emptyMessage: 'No completed tasks.',
+                    emptyTitle: 'No completed tasks.',
+                    emptyMessage: 'Tasks you tick off will show here.',
                   ),
                 ],
               ),
-        floatingActionButton: FloatingActionButton.extended(
-          onPressed: () => _openForm(),
-          icon: const Icon(Icons.add),
-          label: const Text('Add task'),
-        ),
+        floatingActionButton: // The button grows at most 1.3× with large text, so it stays
+            // narrower than the screen.
+            MediaQuery.withClampedTextScaling(
+              maxScaleFactor: 1.3,
+              child: FloatingActionButton.extended(
+                onPressed: () => _openForm(),
+                icon: const Icon(Icons.add),
+                label: const Text('Add task'),
+              ),
+            ),
       ),
     );
   }
 
   Widget _buildLoadError() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text("Tasks couldn't be loaded."),
-            const SizedBox(height: 12),
-            FilledButton(onPressed: _loadTasks, child: const Text('Try again')),
-          ],
-        ),
-      ),
-    );
+    return ErrorState(title: "Tasks couldn't be loaded.", onRetry: _loadTasks);
   }
 
-  Widget _buildTaskList(List<Task> tasks, {required String emptyMessage}) {
+  Widget _buildTaskList(
+    List<Task> tasks, {
+    required String emptyTitle,
+    required String emptyMessage,
+  }) {
     final List<Task> visibleTasks = tasks
         .where((Task task) => !_classroomOnly || task.source == sourceClassroom)
         .toList();
@@ -223,7 +229,7 @@ class _TasksScreenState extends State<TasksScreen> {
       children: [
         if (_needsReconnect)
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
             child: ClassroomReconnectBanner(onReturn: _loadTasks),
           ),
         Padding(
@@ -258,15 +264,17 @@ class _TasksScreenState extends State<TasksScreen> {
                 ? ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
                     children: [
-                      Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Center(child: Text(emptyMessage)),
+                      const SizedBox(height: 40),
+                      EmptyState(
+                        icon: Icons.task_alt,
+                        title: emptyTitle,
+                        message: emptyMessage,
                       ),
                     ],
                   )
                 : ListView.builder(
                     physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 88),
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
                     itemCount: visibleTasks.length,
                     itemBuilder: (BuildContext context, int index) =>
                         _buildTaskCard(visibleTasks[index]),
@@ -285,11 +293,11 @@ class _TasksScreenState extends State<TasksScreen> {
     final String subtitle = [
       if (courseName.isNotEmpty) courseName,
       taskKindLabels[task.kind] ?? task.kind,
-      if (dueAt != null) DateFormat('EEE, d MMM · HH:mm').format(dueAt),
       if (task.hidden) 'hidden',
     ].join(' · ');
     final bool fromClassroom = task.source == sourceClassroom;
     final bool isNew = fromClassroom && _newTaskIds.contains(task.externalId);
+    final Widget? badge = _buildBadge(task, isNew);
 
     return Card(
       child: ListTile(
@@ -306,29 +314,64 @@ class _TasksScreenState extends State<TasksScreen> {
               ? const TextStyle(decoration: TextDecoration.lineThrough)
               : null,
         ),
-        subtitle: Text(subtitle),
-        trailing: _buildBadge(task, isNew),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(subtitle),
+            if (dueAt != null) ...[
+              const SizedBox(height: 2),
+              _buildDueText(task, dueAt),
+            ],
+            // The badge sits under the title, not on the right, so long
+            // titles keep the full width.
+            if (badge != null) ...[const SizedBox(height: 6), badge],
+          ],
+        ),
         onTap: () => _openForm(task: task),
       ),
+    );
+  }
+
+  /// Upcoming tasks: "Due tomorrow 14:00" in amber or "Overdue" in red.
+  /// Done tasks: just the date, since "Overdue" would be wrong for them.
+  Widget _buildDueText(Task task, DateTime dueAt) {
+    final ColorScheme colors = Theme.of(context).colorScheme;
+    if (task.done) {
+      return Text(
+        DateFormat('EEE, d MMM · HH:mm').format(dueAt),
+        style: TextStyle(color: colors.onSurfaceVariant),
+      );
+    }
+    final StatusColors status = StatusColors.of(context);
+    final DueLabel due = dueLabel(dueAt, DateTime.now());
+    final Color color = switch (due.urgency) {
+      DueUrgency.overdue => status.danger,
+      DueUrgency.soon => status.warning,
+      DueUrgency.later => colors.onSurfaceVariant,
+    };
+    return Text(
+      due.text,
+      style: TextStyle(color: color, fontWeight: FontWeight.w600),
     );
   }
 
   /// Source badge (SPEC §11): New / Classroom / imported.
   Widget? _buildBadge(Task task, bool isNew) {
     if (isNew) {
-      return Chip(
-        label: const Text('New from Classroom'),
-        labelStyle: const TextStyle(fontSize: 11),
-        visualDensity: VisualDensity.compact,
-        backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+      final ColorScheme colors = Theme.of(context).colorScheme;
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(
+          color: colors.primaryContainer,
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Text(
+          'New from Classroom',
+          style: Theme.of(context).textTheme.labelSmall
+              ?.copyWith(color: colors.onPrimaryContainer),
+        ),
       );
     }
-    if (task.source == sourceClassroom) {
-      return const Text('Classroom', style: TextStyle(fontSize: 12));
-    }
-    if (task.source == sourceImport) {
-      return const Text('imported', style: TextStyle(fontSize: 12));
-    }
-    return null;
+    return SourceBadge.forSource(task.source);
   }
 }

@@ -89,6 +89,9 @@ class UniYaarApp extends StatelessWidget {
         title: appName,
         debugShowCheckedModeBanner: false,
         theme: buildAppTheme(),
+        // Dark theme follows the phone's dark mode setting.
+        darkTheme: buildDarkAppTheme(),
+        themeMode: ThemeMode.system,
         home: const AppStartupGate(),
       ),
     );
