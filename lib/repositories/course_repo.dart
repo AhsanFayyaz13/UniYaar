@@ -1,4 +1,4 @@
-// Reads and saves courses for the Courses screen (SPEC §7).
+// Reads, saves and archives courses for the Courses screen (SPEC §7, US-3).
 
 import 'package:sqflite/sqflite.dart';
 
@@ -60,5 +60,29 @@ class CourseRepo {
       throw StateError('The course no longer exists.');
     }
     return id;
+  }
+
+  /// Returns archived courses, ordered by name.
+  Future<List<Course>> getArchivedCourses() async {
+    final Database db = await _openDb();
+    final List<Map<String, Object?>> rows = await db.query(
+      'courses',
+      where: 'archived = ?',
+      whereArgs: [1],
+      orderBy: 'name COLLATE NOCASE',
+    );
+    return rows.map(Course.fromMap).toList();
+  }
+
+  /// Archives a course (or brings it back). Archived courses keep their
+  /// attendance, marks and tasks but leave Today, the timetable and reminders.
+  Future<void> setArchived(int id, bool archived) async {
+    final Database db = await _openDb();
+    await db.update(
+      'courses',
+      {'archived': archived ? 1 : 0},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
   }
 }

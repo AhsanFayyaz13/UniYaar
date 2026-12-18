@@ -286,4 +286,36 @@ WHERE courses.archived = 0
       throw AttendanceStorageException(error);
     }
   }
+
+  /// Returns one course's attendance records, newest first
+  /// (the Attendance tab in Course detail, US-9).
+  Future<List<AttendanceRecord>> getRecordsForCourse(int courseId) async {
+    final Database db = await _openDb();
+    final List<Map<String, Object?>> rows = await db.query(
+      'attendance',
+      where: 'course_id = ?',
+      whereArgs: [courseId],
+      orderBy: 'date DESC, id DESC',
+    );
+    return rows.map(AttendanceRecord.fromMap).toList();
+  }
+
+  /// Changes a saved record, e.g. an auto-present class the student missed
+  /// (US-8: "on the course page"). The record becomes a manual mark.
+  Future<void> updateRecordStatus(int id, String status) async {
+    if (!{'present', 'absent', 'cancelled'}.contains(status)) {
+      throw ArgumentError.value(status, 'status', 'Not a valid status.');
+    }
+    try {
+      final Database db = await _openDb();
+      await db.update(
+        'attendance',
+        {'status': status, 'source': sourceManual},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+    } on DatabaseException catch (error) {
+      throw AttendanceStorageException(error);
+    }
+  }
 }

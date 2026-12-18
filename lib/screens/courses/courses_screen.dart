@@ -1,4 +1,5 @@
-// Courses tab: lists the student's saved courses and opens manual course forms.
+// Courses tab (SPEC §4 screen 3): lists courses, opens Course detail and the
+// course form, and can show archived courses so they can be brought back.
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -20,14 +21,21 @@ class CoursesScreen extends StatefulWidget {
 class _CoursesScreenState extends State<CoursesScreen> {
   CourseRepo? _courseRepo;
   Future<List<Course>>? _coursesFuture;
+  bool _showArchived = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_coursesFuture == null) {
       _courseRepo = Provider.of<CourseRepo>(context, listen: false);
-      _coursesFuture = _courseRepo!.getCourses();
+      _coursesFuture = _loadCourses();
     }
+  }
+
+  Future<List<Course>> _loadCourses() {
+    return _showArchived
+        ? _courseRepo!.getArchivedCourses()
+        : _courseRepo!.getCourses();
   }
 
   Future<void> _addCourse() async {
@@ -38,7 +46,7 @@ class _CoursesScreenState extends State<CoursesScreen> {
     );
     if (saved == true && mounted) {
       setState(() {
-        _coursesFuture = _courseRepo!.getCourses();
+        _coursesFuture = _loadCourses();
       });
     }
   }
@@ -51,7 +59,7 @@ class _CoursesScreenState extends State<CoursesScreen> {
     );
     if (mounted) {
       setState(() {
-        _coursesFuture = _courseRepo!.getCourses();
+        _coursesFuture = _loadCourses();
       });
     }
   }
@@ -60,8 +68,20 @@ class _CoursesScreenState extends State<CoursesScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Courses'),
+        title: Text(_showArchived ? 'Archived courses' : 'Courses'),
         actions: [
+          IconButton(
+            tooltip: _showArchived ? 'Show courses' : 'Show archived courses',
+            onPressed: () {
+              setState(() {
+                _showArchived = !_showArchived;
+                _coursesFuture = _loadCourses();
+              });
+            },
+            icon: Icon(
+              _showArchived ? Icons.school_outlined : Icons.archive_outlined,
+            ),
+          ),
           IconButton(
             tooltip: 'Add course',
             onPressed: _addCourse,
@@ -83,10 +103,12 @@ class _CoursesScreenState extends State<CoursesScreen> {
             return _buildError(StateError('Courses could not be loaded.'));
           }
           if (courses.isEmpty) {
-            return const EmptyState(
+            return EmptyState(
               icon: Icons.school_outlined,
-              title: 'Courses',
-              message: 'Your courses will show here.',
+              title: _showArchived ? 'No archived courses' : 'Courses',
+              message: _showArchived
+                  ? 'Courses you archive will show here.'
+                  : 'Your courses will show here.',
             );
           }
           return ListView.builder(
@@ -148,7 +170,7 @@ class _CoursesScreenState extends State<CoursesScreen> {
             FilledButton(
               onPressed: () {
                 setState(() {
-                  _coursesFuture = _courseRepo!.getCourses();
+                  _coursesFuture = _loadCourses();
                 });
               },
               child: const Text('Try again'),

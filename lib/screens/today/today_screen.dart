@@ -30,6 +30,7 @@ import '../../services/classroom_sync_coordinator.dart';
 import '../../services/notification_service.dart';
 import '../../utils/constants.dart';
 import '../../utils/theme.dart';
+import '../../widgets/attendance_meter_card.dart';
 import '../../widgets/bus_schedule_card.dart';
 import '../../widgets/classroom_reconnect_banner.dart';
 import '../grades/add_marks_sheet.dart';
@@ -473,7 +474,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
           Text('Attendance', style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 8),
           for (final CourseAttendance courseAttendance in summary.meters)
-            _buildAttendanceCard(context, courseAttendance),
+            AttendanceMeterCard(courseAttendance: courseAttendance),
         ],
       ],
     );
@@ -661,66 +662,6 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
               ),
             ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildAttendanceCard(
-    BuildContext context,
-    CourseAttendance courseAttendance,
-  ) {
-    final AttendanceMeter meter = courseAttendance.meter;
-    final Color statusColor;
-    final String statusText;
-    if (meter.held == 0) {
-      statusColor = Theme.of(context).colorScheme.outline;
-      statusText = 'No classes yet';
-    } else if (meter.isOkay) {
-      final int? canMiss = meter.canMiss;
-      if (canMiss == null) {
-        throw StateError('A successful attendance meter is missing canMiss.');
-      }
-      statusColor = canMiss >= 2 ? AppColors.success : AppColors.warning;
-      statusText = 'You can miss $canMiss more';
-    } else {
-      final int? mustAttend = meter.mustAttend;
-      if (mustAttend == null) {
-        throw StateError('A short attendance meter is missing mustAttend.');
-      }
-      statusColor = AppColors.danger;
-      statusText = 'Short: attend the next $mustAttend';
-    }
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    courseAttendance.course.displayName,
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                ),
-                if (meter.percent != null)
-                  Text(
-                    '${meter.percent!.toStringAsFixed(1)}%',
-                    style: TextStyle(
-                      color: statusColor,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            if (meter.held > 0)
-              Text('Attended ${meter.attended} of ${meter.held}'),
-            Text(statusText, style: TextStyle(color: statusColor)),
-          ],
-        ),
       ),
     );
   }
