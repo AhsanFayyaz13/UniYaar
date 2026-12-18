@@ -1,4 +1,5 @@
-// Tests Classroom connection state, course display and error preservation.
+// Tests the Google Classroom card: connecting asks which courses are this
+// semester's, accounts that need reconnecting, and error preservation.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -21,60 +22,126 @@ import 'package:uniyaar/utils/constants.dart';
 import 'package:uniyaar/widgets/classroom_connection_card.dart';
 
 void main() {
-  testWidgets('Connect saves account status and shows active courses', (
+  testWidgets(
+    'Connect asks which courses are this semester\'s, then shows them',
+    (WidgetTester tester) async {
+      final _MemorySettingsRepo settingsRepo = _MemorySettingsRepo();
+      final _MemoryClassroomRepo classroomRepo = _MemoryClassroomRepo();
+      final _MemoryCourseRepo courseRepo = _MemoryCourseRepo();
+      courseRepo.courses.add(
+        const Course(
+          id: 1,
+          name: 'Parallel and Distributed Computing',
+          creditHours: 3,
+          color: 0xff123456,
+        ),
+      );
+      final _FakeClassroomSyncCoordinator coordinator =
+          _FakeClassroomSyncCoordinator(
+            settingsRepo: settingsRepo,
+            classroomRepo: classroomRepo,
+            courseRepo: courseRepo,
+            courses: const [
+              ClassroomLink(
+                classroomCourseId: 'pdc',
+                classroomName: 'PDC Fall 2026',
+                classroomSection: 'Section A',
+                ignored: true,
+                accountEmail: 'student@iiu.edu.pk',
+              ),
+              ClassroomLink(
+                classroomCourseId: 'fyp',
+                classroomName: 'FYP F-23',
+                ignored: true,
+                accountEmail: 'student@iiu.edu.pk',
+              ),
+              ClassroomLink(
+                classroomCourseId: 'old',
+                classroomName: 'Discrete Maths',
+                ignored: true,
+                accountEmail: 'student@iiu.edu.pk',
+              ),
+            ],
+          );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ClassroomConnectionCard(
+                syncCoordinator: coordinator,
+                classroomRepo: classroomRepo,
+                courseRepo: courseRepo,
+                settingsRepo: settingsRepo,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Connect Google Classroom'));
+      await tester.pumpAndSettle();
+
+      // The course list opens; PDC is ticked because it matches a course.
+      expect(
+        find.text('Which of these are your courses this semester?'),
+        findsOneWidget,
+      );
+      expect(find.text('Save 1 course'), findsOneWidget);
+      await tester.tap(find.text('FYP F-23'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save 2 courses'));
+      await tester.pumpAndSettle();
+
+      expect(coordinator.savedChoices, {'pdc': 1, 'fyp': null});
+      expect(find.text('student@iiu.edu.pk'), findsOneWidget);
+      expect(
+        find.text('Linked to Parallel and Distributed Computing'),
+        findsOneWidget,
+      );
+      expect(find.text('Classroom only · work goes to Tasks'), findsOneWidget);
+      expect(find.text('Discrete Maths'), findsNothing);
+      expect(find.text('Add another account'), findsOneWidget);
+    },
+  );
+
+  testWidgets('An account Google wants reconnected shows Reconnect', (
     WidgetTester tester,
   ) async {
     final _MemorySettingsRepo settingsRepo = _MemorySettingsRepo();
-    final _MemoryClassroomRepo classroomRepo = _MemoryClassroomRepo();
-    final _MemoryCourseRepo courseRepo = _MemoryCourseRepo();
-    final ClassroomLink link = ClassroomLink(
-      classroomCourseId: 'course-1',
-      classroomName: 'Parallel and Distributed Computing',
-      classroomSection: 'Section A',
-      courseId: 1,
-    );
-    courseRepo.courses.add(
-      const Course(
-        id: 1,
-        name: 'Parallel and Distributed Computing',
-        creditHours: 3,
-        color: 0xff123456,
-      ),
-    );
     final _FakeClassroomSyncCoordinator coordinator =
         _FakeClassroomSyncCoordinator(
           settingsRepo: settingsRepo,
-          classroomRepo: classroomRepo,
-          courseRepo: courseRepo,
-          courses: [link],
+          classroomRepo: _MemoryClassroomRepo(),
+          courseRepo: _MemoryCourseRepo(),
         );
-
+    settingsRepo.values[SettingsKeys.classroomAccounts] =
+        'student@iiu.edu.pk,student@gmail.com';
+    settingsRepo.values[SettingsKeys.classroomExpiredAccounts] =
+        'student@gmail.com';
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: ClassroomConnectionCard(
-            syncCoordinator: coordinator,
-            classroomRepo: classroomRepo,
-            courseRepo: courseRepo,
-            settingsRepo: settingsRepo,
+          body: SingleChildScrollView(
+            child: ClassroomConnectionCard(
+              syncCoordinator: coordinator,
+              classroomRepo: coordinator.memoryClassroomRepo,
+              courseRepo: _MemoryCourseRepo(),
+              settingsRepo: settingsRepo,
+            ),
           ),
         ),
       ),
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Connect Google Classroom'));
+    expect(find.text('student@iiu.edu.pk'), findsOneWidget);
+    expect(find.text('student@gmail.com'), findsOneWidget);
+    expect(find.text('Reconnect Classroom'), findsOneWidget);
+    await tester.tap(find.text('Reconnect Classroom'));
     await tester.pumpAndSettle();
-
-    expect(coordinator.connectCalls, 1);
-    expect(settingsRepo.values[SettingsKeys.classroomConnected], '1');
-    expect(
-      settingsRepo.values[SettingsKeys.classroomEmail],
-      'student@example.com',
-    );
-    expect(find.text('Connected as student@example.com'), findsOneWidget);
-    expect(find.text('Parallel and Distributed Computing'), findsWidgets);
-    expect(find.textContaining('Section A'), findsOneWidget);
+    expect(coordinator.reconnected, ['student@gmail.com']);
   });
 
   testWidgets('Shows a connection error without changing saved status', (
@@ -93,11 +160,13 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: ClassroomConnectionCard(
-            syncCoordinator: coordinator,
-            classroomRepo: classroomRepo,
-            courseRepo: courseRepo,
-            settingsRepo: settingsRepo,
+          body: SingleChildScrollView(
+            child: ClassroomConnectionCard(
+              syncCoordinator: coordinator,
+              classroomRepo: classroomRepo,
+              courseRepo: courseRepo,
+              settingsRepo: settingsRepo,
+            ),
           ),
         ),
       ),
@@ -136,11 +205,6 @@ class _MemoryClassroomRepo extends ClassroomRepo {
 
   @override
   Future<List<ClassroomLink>> getLinks() async => links;
-
-  @override
-  Future<void> refreshCourses(List<ClassroomLink> courses) async {
-    links = courses;
-  }
 }
 
 class _MemoryCourseRepo extends CourseRepo {
@@ -154,18 +218,23 @@ class _MemoryCourseRepo extends CourseRepo {
 
 class _FakeClassroomSyncCoordinator extends ClassroomSyncCoordinator {
   final _MemorySettingsRepo settingsRepo;
-  final _MemoryClassroomRepo classroomRepo;
+  final _MemoryClassroomRepo memoryClassroomRepo;
+  final _MemoryCourseRepo memoryCourseRepo;
   final List<ClassroomLink> courses;
   final Object? error;
-  int connectCalls = 0;
+  final List<String> accounts = [];
+  final List<String> reconnected = [];
+  Map<String, int?>? savedChoices;
 
   _FakeClassroomSyncCoordinator({
     required this.settingsRepo,
-    required this.classroomRepo,
+    required _MemoryClassroomRepo classroomRepo,
     required _MemoryCourseRepo courseRepo,
     this.courses = const [],
     this.error,
-  }) : super(
+  }) : memoryClassroomRepo = classroomRepo,
+       memoryCourseRepo = courseRepo,
+       super(
          classroomService: ClassroomService(),
          classroomRepo: classroomRepo,
          courseRepo: courseRepo,
@@ -178,17 +247,60 @@ class _FakeClassroomSyncCoordinator extends ClassroomSyncCoordinator {
   bool get isConfigured => true;
 
   @override
-  Future<void> connect() async {
-    connectCalls++;
+  Future<List<String>> getAccounts() async => List.of(accounts);
+
+  @override
+  Future<String> connectAccount() async {
     final Object? failure = error;
     if (failure != null) {
       throw failure;
     }
-    await classroomRepo.refreshCourses(courses);
+    memoryClassroomRepo.links = List.of(courses);
+    accounts.add('student@iiu.edu.pk');
     await settingsRepo.saveSettings({
       SettingsKeys.classroomConnected: '1',
-      SettingsKeys.classroomEmail: 'student@example.com',
+      SettingsKeys.classroomAccounts: accounts.join(','),
     });
+    return 'student@iiu.edu.pk';
+  }
+
+  @override
+  Future<List<ClassroomCourseChoice>> getCourseChoices(String email) async {
+    return [
+      for (final ClassroomLink link in memoryClassroomRepo.links)
+        ClassroomCourseChoice(
+          link: link,
+          chosen: link.classroomCourseId == 'pdc',
+          courseId: link.classroomCourseId == 'pdc' ? 1 : null,
+        ),
+    ];
+  }
+
+  @override
+  Future<ClassroomSyncReport> saveCourseChoices(
+    String email,
+    Map<String, int?> chosen,
+  ) async {
+    savedChoices = chosen;
+    memoryClassroomRepo.links = [
+      for (final ClassroomLink link in memoryClassroomRepo.links)
+        ClassroomLink(
+          classroomCourseId: link.classroomCourseId,
+          classroomName: link.classroomName,
+          classroomSection: link.classroomSection,
+          courseId: chosen[link.classroomCourseId],
+          ignored: !chosen.containsKey(link.classroomCourseId),
+          accountEmail: link.accountEmail,
+        ),
+    ];
+    return const ClassroomSyncReport();
+  }
+
+  @override
+  Future<ClassroomSyncReport> reconnectAccount(String email) async {
+    reconnected.add(email);
+    settingsRepo.values[SettingsKeys.classroomExpiredAccounts] = '';
+    return const ClassroomSyncReport();
   }
 }
 

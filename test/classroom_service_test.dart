@@ -17,7 +17,7 @@ void main() {
 
       expect(service.isConfigured, isFalse);
       await expectLater(
-        service.connectAndLoadCourses(),
+        service.connectAccount(),
         throwsA(isA<ClassroomNotConfiguredException>()),
       );
     },

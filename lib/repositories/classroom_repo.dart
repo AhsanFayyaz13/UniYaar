@@ -1,8 +1,11 @@
-// Stores Classroom-to-course links in the local database (SPEC §6.9).
+// Stores Classroom classes, the student's course choices and the synced
+// Classroom items in the local database (SPEC §6.9, §7 v2).
 
 import 'package:sqflite/sqflite.dart';
 
 import '../db/app_database.dart';
+import '../logic/classroom_mapper.dart';
+import '../models/classroom_item.dart';
 import '../models/classroom_link.dart';
 import '../utils/constants.dart';
 
@@ -22,7 +25,9 @@ class ClassroomRepo {
     return rows.map(ClassroomLink.fromMap).toList();
   }
 
-  /// Refreshes names without replacing the student's link or ignore choices.
+  /// Saves the classes Google returned. New classes are added unticked;
+  /// for known ones only the name and section are refreshed, so the
+  /// student's choices and links are never replaced.
   Future<void> refreshCourses(List<ClassroomLink> courses) async {
     final Set<String> ids = {};
     for (final ClassroomLink course in courses) {
@@ -46,16 +51,55 @@ class ClassroomRepo {
         if (rows.isEmpty) {
           await txn.insert('classroom_links', course.toMap());
         } else {
-          await txn.update(
-            'classroom_links',
-            {
-              'classroom_name': course.classroomName,
-              'classroom_section': course.classroomSection,
-            },
-            where: 'classroom_course_id = ?',
-            whereArgs: [course.classroomCourseId],
+          // COALESCE keeps the account a class was first found in.
+          await txn.rawUpdate(
+            'UPDATE classroom_links SET classroom_name = ?, '
+            'classroom_section = ?, '
+            'account_email = COALESCE(account_email, ?) '
+            'WHERE classroom_course_id = ?',
+            [
+              course.classroomName,
+              course.classroomSection,
+              course.accountEmail,
+              course.classroomCourseId,
+            ],
           );
         }
+      }
+    });
+  }
+
+  /// Returns every class from one Google account, ticked or not.
+  Future<List<ClassroomLink>> getLinksForAccount(String email) async {
+    final Database db = await _openDb();
+    final List<Map<String, Object?>> rows = await db.query(
+      'classroom_links',
+      where: 'account_email = ?',
+      whereArgs: [email],
+      orderBy: 'classroom_name COLLATE NOCASE',
+    );
+    return rows.map(ClassroomLink.fromMap).toList();
+  }
+
+  /// Saves "Which of these are your courses this semester?" for one account.
+  /// [chosen] maps each ticked class to the app course to link it to (null =
+  /// Classroom only). Every other class of the account is unticked.
+  Future<void> saveCourseChoices(String email, Map<String, int?> chosen) async {
+    final Database db = await _openDb();
+    await db.transaction((Transaction txn) async {
+      await txn.update(
+        'classroom_links',
+        {'ignored': 1},
+        where: 'account_email = ?',
+        whereArgs: [email],
+      );
+      for (final MapEntry<String, int?> entry in chosen.entries) {
+        await txn.update(
+          'classroom_links',
+          {'ignored': 0, 'course_id': entry.value},
+          where: 'classroom_course_id = ? AND account_email = ?',
+          whereArgs: [entry.key, email],
+        );
       }
     });
   }
@@ -88,54 +132,172 @@ class ClassroomRepo {
     }
   }
 
-  /// Returns only links that are active and attached to a local course.
-  Future<List<ClassroomLink>> getLinkedCourses() async {
+  /// Makes a ticked class "Classroom only" (no app course).
+  Future<void> unlinkCourse(String classroomCourseId) async {
+    final Database db = await _openDb();
+    await db.update(
+      'classroom_links',
+      {'course_id': null},
+      where: 'classroom_course_id = ?',
+      whereArgs: [classroomCourseId],
+    );
+  }
+
+  /// Returns the ticked classes of one account (linked or Classroom only).
+  Future<List<ClassroomLink>> getChosenLinks(String email) async {
     final Database db = await _openDb();
     final List<Map<String, Object?>> rows = await db.query(
       'classroom_links',
-      where: 'course_id IS NOT NULL AND ignored = ?',
-      whereArgs: [0],
+      where: 'ignored = ? AND account_email = ?',
+      whereArgs: [0, email],
       orderBy: 'classroom_name COLLATE NOCASE',
     );
     return rows.map(ClassroomLink.fromMap).toList();
   }
 
-  /// Removes link records after Classroom has been disconnected.
-  Future<void> disconnectClassroom({required bool keepTasks}) async {
+  /// The saved ids of one kind of item in a class (e.g. all its coursework).
+  Future<Set<String>> getItemIds(String classroomCourseId, String kind) async {
+    final Database db = await _openDb();
+    final List<Map<String, Object?>> rows = await db.query(
+      'classroom_items',
+      columns: ['id'],
+      where: 'classroom_course_id = ? AND kind = ?',
+      whereArgs: [classroomCourseId, kind],
+    );
+    return rows.map((Map<String, Object?> row) => row['id'] as String).toSet();
+  }
+
+  /// Replaces the saved items of one kind in a class with [items].
+  Future<void> saveItems(
+    String classroomCourseId,
+    String kind,
+    List<ClassroomItem> items,
+  ) async {
     final Database db = await _openDb();
     await db.transaction((Transaction txn) async {
+      await txn.delete(
+        'classroom_items',
+        where: 'classroom_course_id = ? AND kind = ?',
+        whereArgs: [classroomCourseId, kind],
+      );
+      for (final ClassroomItem item in items) {
+        await txn.insert(
+          'classroom_items',
+          item.toMap(),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+    });
+  }
+
+  /// Everything saved for one class, newest first.
+  Future<List<ClassroomItem>> getItems(String classroomCourseId) async {
+    final Database db = await _openDb();
+    final List<Map<String, Object?>> rows = await db.query(
+      'classroom_items',
+      where: 'classroom_course_id = ?',
+      whereArgs: [classroomCourseId],
+      orderBy: 'COALESCE(posted_at, due_at) DESC',
+    );
+    return rows.map(ClassroomItem.fromMap).toList();
+  }
+
+  /// The Classroom class name of each synced coursework id, so Tasks can
+  /// label work from a "Classroom only" class, e.g. "FYP F-23".
+  Future<Map<String, String>> getClassNamesByWorkId() async {
+    final Database db = await _openDb();
+    final List<Map<String, Object?>> rows = await db.rawQuery(
+      'SELECT classroom_items.id AS id, classroom_links.classroom_name AS name '
+      'FROM classroom_items JOIN classroom_links '
+      'ON classroom_items.classroom_course_id = '
+      'classroom_links.classroom_course_id '
+      'WHERE classroom_items.kind = ?',
+      ['work'],
+    );
+    final Map<String, String> names = {};
+    for (final Map<String, Object?> row in rows) {
+      names[row['id'] as String] = row['name'] as String;
+    }
+    return names;
+  }
+
+  /// Removes one Google account's classes after it is disconnected, and
+  /// applies the student's "Keep imported tasks?" choice to its tasks.
+  /// [remainingAccounts] are the accounts still connected afterwards.
+  Future<void> disconnectAccount(
+    String email, {
+    required bool keepTasks,
+    required List<String> remainingAccounts,
+  }) async {
+    final Database db = await _openDb();
+    await db.transaction((Transaction txn) async {
+      // This account's tasks: coursework saved for its classes, plus older
+      // tasks (synced before version 2) of courses only it is linked to.
+      String taskWhere =
+          'source = ? AND (external_id IN (SELECT classroom_items.id '
+          'FROM classroom_items JOIN classroom_links ON '
+          'classroom_items.classroom_course_id = '
+          'classroom_links.classroom_course_id '
+          'WHERE classroom_links.account_email = ?) '
+          'OR course_id IN (SELECT course_id FROM classroom_links '
+          'WHERE account_email = ? AND course_id IS NOT NULL))';
+      List<Object?> taskArgs = [sourceClassroom, email, email];
+      if (remainingAccounts.isEmpty) {
+        // The last account: every Classroom task goes, as in version 1.
+        taskWhere = 'source = ?';
+        taskArgs = [sourceClassroom];
+      }
       if (keepTasks) {
         await txn.update(
           'tasks',
           {'source': sourceManual, 'external_id': null, 'link': null},
-          where: 'source = ?',
-          whereArgs: [sourceClassroom],
+          where: taskWhere,
+          whereArgs: taskArgs,
         );
       } else {
+        await txn.delete('tasks', where: taskWhere, whereArgs: taskArgs);
+      }
+
+      // Its items go with the links (ON DELETE CASCADE). Rows saved before
+      // version 2 have no account, so they go when the last account goes.
+      if (remainingAccounts.isEmpty) {
+        await txn.delete('classroom_items');
+        await txn.delete('classroom_links');
+      } else {
         await txn.delete(
-          'tasks',
-          where: 'source = ?',
-          whereArgs: [sourceClassroom],
+          'classroom_links',
+          where: 'account_email = ?',
+          whereArgs: [email],
         );
       }
-      await txn.delete('classroom_links');
-      await txn.update(
-        'settings',
-        {'value': '0'},
-        where: 'key = ?',
-        whereArgs: [SettingsKeys.classroomConnected],
-      );
-      await txn.update(
-        'settings',
-        {'value': ''},
-        where: 'key = ?',
-        whereArgs: [SettingsKeys.classroomEmail],
-      );
-      await txn.delete(
-        'settings',
-        where: 'key = ?',
-        whereArgs: [SettingsKeys.classroomLastSync],
-      );
+
+      final Map<String, String> settings = {
+        SettingsKeys.classroomAccounts: joinAccounts(remainingAccounts),
+        SettingsKeys.classroomConnected: remainingAccounts.isEmpty ? '0' : '1',
+        SettingsKeys.classroomEmail: remainingAccounts.isEmpty
+            ? ''
+            : remainingAccounts.first,
+      };
+      for (final MapEntry<String, String> entry in settings.entries) {
+        await txn.insert('settings', {
+          'key': entry.key,
+          'value': entry.value,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+      if (remainingAccounts.isEmpty) {
+        await txn.delete(
+          'settings',
+          where: 'key IN (?, ?)',
+          whereArgs: [
+            SettingsKeys.classroomLastSync,
+            SettingsKeys.classroomExpiredAccounts,
+          ],
+        );
+        await txn.insert('settings', {
+          'key': SettingsKeys.classroomNeedsReconnect,
+          'value': '0',
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
     });
   }
 }

@@ -176,17 +176,16 @@ class TaskRepo {
     required Set<int> linkedCourseIds,
     required Map<String, String> submissionStates,
     required DateTime syncedAt,
+    Set<String> staleCourseWorkIds = const {},
   }) async {
     final Set<String> taskIds = {};
     for (final Task task in tasks) {
+      // courseId may be null: work from a "Classroom only" class.
       if (task.source != sourceClassroom ||
-          task.courseId == null ||
           task.externalId == null ||
           task.externalId!.trim().isEmpty ||
           !taskIds.add(task.externalId!)) {
-        throw ArgumentError(
-          'Classroom sync tasks need a course and unique external IDs.',
-        );
+        throw ArgumentError('Classroom sync tasks need unique external IDs.');
       }
     }
 
@@ -293,6 +292,16 @@ class TaskRepo {
             );
           }
         }
+      }
+
+      // Coursework the teacher deleted (saved last time, missing now).
+      // Done tasks are kept, as for linked courses above.
+      for (final String externalId in staleCourseWorkIds) {
+        await txn.delete(
+          'tasks',
+          where: 'external_id = ? AND source = ? AND done = ?',
+          whereArgs: [externalId, sourceClassroom, 0],
+        );
       }
 
       await txn.insert('settings', {

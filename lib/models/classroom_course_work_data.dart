@@ -10,6 +10,9 @@ class ClassroomCourseWorkData {
   final int? dueDay;
   final int? dueHour;
   final int? dueMinute;
+  final String? description;
+  final String? creationTime; // UTC, RFC 3339 (e.g. 2026-12-01T05:00:00Z)
+  final double? maxPoints;
 
   const ClassroomCourseWorkData({
     required this.id,
@@ -21,5 +24,8 @@ class ClassroomCourseWorkData {
     required this.dueDay,
     required this.dueHour,
     required this.dueMinute,
+    this.description,
+    this.creationTime,
+    this.maxPoints,
   });
 }

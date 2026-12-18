@@ -1,14 +1,17 @@
-// Connects Classroom, links classes and syncs assignments to local tasks
-// (US-10, SPEC §6.9). Used by the Google Classroom screen, Settings and setup.
+// Google Classroom accounts (US-10, SPEC §6.9 v2): connect one or more
+// Google accounts (e.g. university and personal), choose each account's
+// courses for this semester, sync, reconnect or disconnect an account.
+// Used by the Google Classroom screen, Settings and setup.
 
 import 'package:material_ui/material_ui.dart';
-import 'package:sqflite/sqflite.dart';
 
+import '../logic/classroom_mapper.dart';
 import '../models/classroom_link.dart';
 import '../models/course.dart';
 import '../repositories/classroom_repo.dart';
 import '../repositories/course_repo.dart';
 import '../repositories/settings_repo.dart';
+import '../screens/classroom/classroom_course_picker_screen.dart';
 import '../services/classroom_service.dart';
 import '../services/classroom_sync_coordinator.dart';
 import '../utils/constants.dart';
@@ -33,27 +36,36 @@ class ClassroomConnectionCard extends StatefulWidget {
 }
 
 class _ClassroomConnectionCardState extends State<ClassroomConnectionCard> {
-  Map<String, String>? _settings;
+  Map<String, String> _settings = const {};
+  List<String> _accounts = [];
+  Set<String> _expired = {};
   List<ClassroomLink> _links = [];
-  List<Course> _courses = [];
+  Map<int, String> _courseNames = {};
   Object? _actionError;
+  String? _actionNote;
   bool _actionInProgress = false;
   Object? _loadError;
-  bool _loadingSettings = true;
+  bool _loading = true;
 
   @override
   void initState() {
     super.initState();
-    _loadSettings();
+    _load();
   }
 
-  Future<void> _loadSettings() async {
+  Future<void> _load() async {
     setState(() {
-      _loadingSettings = true;
+      _loading = true;
       _loadError = null;
     });
     try {
       final Map<String, String> settings = await widget.settingsRepo.getAll();
+      final List<String> accounts = splitAccounts(
+        settings[SettingsKeys.classroomAccounts],
+      );
+      final Set<String> expired = splitAccounts(
+        settings[SettingsKeys.classroomExpiredAccounts],
+      ).toSet();
       final List<ClassroomLink> links = await widget.classroomRepo.getLinks();
       final List<Course> courses = await widget.courseRepo.getCourses();
       if (!mounted) {
@@ -61,37 +73,80 @@ class _ClassroomConnectionCardState extends State<ClassroomConnectionCard> {
       }
       setState(() {
         _settings = settings;
+        _accounts = accounts;
+        _expired = expired;
         _links = links;
-        _courses = courses;
-        _loadingSettings = false;
+        _courseNames = {
+          for (final Course course in courses)
+            if (course.id != null) course.id!: course.displayName,
+        };
+        _loading = false;
       });
-    } on DatabaseException catch (error) {
+    } catch (error) {
       if (!mounted) {
         return;
       }
       debugPrint('Could not load Classroom data: $error');
       setState(() {
         _loadError = error;
-        _loadingSettings = false;
+        _loading = false;
       });
     }
   }
 
+  /// Connect, or Add another account: Google shows its account picker, then
+  /// the student ticks this semester's courses.
   Future<void> _connect() async {
-    await widget.syncCoordinator.connect();
-    await _loadSettings();
+    final String email = await widget.syncCoordinator.connectAccount();
+    await _load();
+    await _chooseCourses(email);
+  }
+
+  Future<void> _chooseCourses(String email) async {
+    final List<ClassroomCourseChoice> choices = await widget.syncCoordinator
+        .getCourseChoices(email);
+    final List<Course> courses = await widget.courseRepo.getCourses();
+    if (!mounted) {
+      return;
+    }
+    final Map<String, int?>? chosen = await Navigator.of(context)
+        .push<Map<String, int?>>(
+          MaterialPageRoute<Map<String, int?>>(
+            builder: (BuildContext context) => ClassroomCoursePickerScreen(
+              email: email,
+              choices: choices,
+              courses: courses,
+            ),
+          ),
+        );
+    if (chosen == null) {
+      return;
+    }
+    // Saved first, so the choices stay even if the sync fails.
+    final ClassroomSyncReport report = await widget.syncCoordinator
+        .saveCourseChoices(email, chosen);
+    _showReport(report);
+    await _load();
   }
 
   Future<void> _syncNow() async {
-    await widget.syncCoordinator.syncNow();
-    await _loadSettings();
+    final ClassroomSyncReport report = await widget.syncCoordinator.syncNow();
+    _showReport(report);
+    await _load();
   }
 
-  Future<void> _disconnect() async {
+  Future<void> _reconnect(String email) async {
+    final ClassroomSyncReport report = await widget.syncCoordinator
+        .reconnectAccount(email);
+    _showReport(report);
+    await _load();
+  }
+
+  Future<void> _disconnect(String email) async {
     final bool? keepTasks = await showDialog<bool>(
       context: context,
       builder: (BuildContext context) => AlertDialog(
-        title: const Text('Disconnect Google Classroom?'),
+        title: Text('Disconnect $email?'),
         content: const Text('Keep imported tasks?'),
         actions: [
           TextButton(
@@ -112,105 +167,32 @@ class _ClassroomConnectionCardState extends State<ClassroomConnectionCard> {
     if (keepTasks == null) {
       return;
     }
-    await widget.syncCoordinator.disconnect(keepTasks: keepTasks);
-    await _loadSettings();
+    await widget.syncCoordinator.disconnectAccount(email, keepTasks: keepTasks);
+    await _load();
   }
 
-  Future<void> _linkCourse(ClassroomLink link, int? courseId) async {
-    if (courseId == null) {
+  /// Notes accounts that failed while others synced (e.g. a blocked
+  /// university account next to a working Gmail).
+  void _showReport(ClassroomSyncReport report) {
+    if (report.accountErrors.isEmpty) {
+      _actionNote = null;
       return;
     }
-    await widget.classroomRepo.linkCourse(link.classroomCourseId, courseId);
-    await _loadSettings();
-  }
-
-  Future<void> _setIgnored(ClassroomLink link, bool ignored) async {
-    await widget.classroomRepo.setIgnored(link.classroomCourseId, ignored);
-    await _loadSettings();
-  }
-
-  Future<void> _createCourse(ClassroomLink link) async {
-    final _CourseDraft? draft = await _showCreateCourseDialog(link);
-    if (draft == null) {
-      return;
-    }
-    final String name = draft.name.trim();
-    final double? creditHours = double.tryParse(draft.creditHours.trim());
-    if (name.isEmpty ||
-        creditHours == null ||
-        !creditHours.isFinite ||
-        creditHours <= 0) {
-      _showMessage('Enter a course name and credit hours greater than zero.');
-      return;
-    }
-
-    final int courseId = await widget.courseRepo.saveCourse(
-      Course(
-        name: name,
-        section: link.classroomSection,
-        creditHours: creditHours,
-        color: coursePalette.first,
-      ),
-    );
-    await widget.classroomRepo.linkCourse(link.classroomCourseId, courseId);
-    await _loadSettings();
-  }
-
-  Future<_CourseDraft?> _showCreateCourseDialog(ClassroomLink link) async {
-    final TextEditingController nameController = TextEditingController(
-      text: link.classroomName,
-    );
-    final TextEditingController creditHoursController = TextEditingController();
-    try {
-      return await showDialog<_CourseDraft>(
-        context: context,
-        builder: (BuildContext context) => AlertDialog(
-          title: const Text('Create local course'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameController,
-                decoration: const InputDecoration(labelText: 'Course name'),
-                textCapitalization: TextCapitalization.words,
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: creditHoursController,
-                decoration: const InputDecoration(labelText: 'Credit hours'),
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(
-                _CourseDraft(
-                  name: nameController.text,
-                  creditHours: creditHoursController.text,
-                ),
-              ),
-              child: const Text('Create and link'),
-            ),
-          ],
-        ),
+    final List<String> lines = [];
+    for (final MapEntry<String, Object> entry in report.accountErrors.entries) {
+      final String message = classroomProblemMessage(
+        classroomProblemFor(entry.value),
       );
-    } finally {
-      nameController.dispose();
-      creditHoursController.dispose();
+      lines.add('${entry.key}: $message');
     }
+    _actionNote = lines.join('\n');
   }
 
   Future<void> _startOperation(Future<void> Function() operation) async {
     setState(() {
       _actionInProgress = true;
       _actionError = null;
+      _actionNote = null;
     });
     try {
       await operation();
@@ -232,17 +214,8 @@ class _ClassroomConnectionCardState extends State<ClassroomConnectionCard> {
 
   @override
   Widget build(BuildContext context) {
-    final bool connected = _settings?[SettingsKeys.classroomConnected] == '1';
-    final bool needsReconnect =
-        connected && _settings?[SettingsKeys.classroomNeedsReconnect] == '1';
     final bool configured = widget.syncCoordinator.isConfigured;
-    final String email = _settings?[SettingsKeys.classroomEmail] ?? '';
-    String buttonLabel = 'Connect Google Classroom';
-    if (needsReconnect) {
-      buttonLabel = 'Reconnect Classroom';
-    } else if (connected) {
-      buttonLabel = 'Sync now';
-    }
+    final bool connected = _accounts.isNotEmpty;
 
     return Card(
       child: Padding(
@@ -257,68 +230,52 @@ class _ClassroomConnectionCardState extends State<ClassroomConnectionCard> {
             const SizedBox(height: 8),
             // SPEC §12 "Before connecting Classroom", word for word.
             const Text(
-              "UniYaar will read your Google Classroom classes, coursework due dates and whether you've turned work in. It can't post, submit or change anything. This data stays on your phone and is only used for your tasks and reminders.",
+              "UniYaar will read your Google Classroom classes, coursework, materials, announcements, and whether you've turned work in and your returned grades. It can't post, submit or change anything. This data stays on your phone and is only used for your tasks, reminders and course pages.",
             ),
             const SizedBox(height: 12),
-            if (_loadingSettings)
+            if (_loading)
               const Center(child: CircularProgressIndicator())
             else if (_loadError != null)
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text('Classroom data could not be loaded: $_loadError'),
-                  TextButton(
-                    onPressed: _loadSettings,
-                    child: const Text('Try again'),
-                  ),
+                  TextButton(onPressed: _load, child: const Text('Try again')),
                 ],
               )
             else ...[
               if (connected)
-                Text(
-                  email.isEmpty
-                      ? 'Connected to Google Classroom.'
-                      : 'Connected as $email',
-                ),
-              if (connected)
-                Text(
-                  _lastSyncLabel(_settings![SettingsKeys.classroomLastSync]),
-                ),
-              if (connected && _links.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                for (final ClassroomLink link in _links) _buildLinkCard(link),
-              ],
-              if (connected && _links.isEmpty)
-                const Text('No active Classroom courses were found.'),
-              if (needsReconnect)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    classroomProblemMessage(ClassroomProblem.signInExpired),
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
-                  ),
-                ),
+                Text(_lastSyncLabel(_settings[SettingsKeys.classroomLastSync])),
+              for (final String email in _accounts) _buildAccount(email),
               if (!configured)
                 Text(
                   classroomProblemMessage(ClassroomProblem.notConfigured),
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
               const SizedBox(height: 8),
-              FilledButton.icon(
-                onPressed: _actionInProgress || !configured
-                    ? null
-                    : () => _startOperation(connected ? _syncNow : _connect),
-                icon: Icon(connected ? Icons.sync : Icons.link),
-                label: Text(buttonLabel),
-              ),
               if (connected)
-                OutlinedButton(
+                FilledButton.icon(
                   onPressed: _actionInProgress
                       ? null
-                      : () => _startOperation(_disconnect),
-                  child: const Text('Disconnect'),
+                      : () => _startOperation(_syncNow),
+                  icon: const Icon(Icons.sync),
+                  label: const Text('Sync now'),
+                ),
+              if (connected)
+                OutlinedButton.icon(
+                  onPressed: _actionInProgress || !configured
+                      ? null
+                      : () => _startOperation(_connect),
+                  icon: const Icon(Icons.person_add_alt),
+                  label: const Text('Add another account'),
+                )
+              else
+                FilledButton.icon(
+                  onPressed: _actionInProgress || !configured
+                      ? null
+                      : () => _startOperation(_connect),
+                  icon: const Icon(Icons.link),
+                  label: const Text('Connect Google Classroom'),
                 ),
               _buildActionStatus(),
             ],
@@ -328,87 +285,87 @@ class _ClassroomConnectionCardState extends State<ClassroomConnectionCard> {
     );
   }
 
-  Widget _buildLinkCard(ClassroomLink link) {
-    final String section = link.classroomSection == null
-        ? ''
-        : ' · ${link.classroomSection}';
-    if (link.ignored) {
-      return ListTile(
-        contentPadding: EdgeInsets.zero,
-        title: Text('${link.classroomName}$section'),
-        subtitle: const Text('Ignored'),
-        trailing: TextButton(
-          onPressed: _actionInProgress
-              ? null
-              : () => _startOperation(() => _setIgnored(link, false)),
-          child: const Text('Undo'),
-        ),
-      );
-    }
+  /// One Google account: its email, its chosen courses and its actions.
+  Widget _buildAccount(String email) {
+    final ThemeData theme = Theme.of(context);
+    final List<ClassroomLink> chosen = _links
+        .where(
+          (ClassroomLink link) => !link.ignored && link.accountEmail == email,
+        )
+        .toList();
+    final bool expired = _expired.contains(email);
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.account_circle_outlined),
+              const SizedBox(width: 8),
+              Expanded(child: Text(email, style: theme.textTheme.titleSmall)),
+            ],
+          ),
+          if (expired) ...[
+            const SizedBox(height: 4),
             Text(
-              '${link.classroomName}$section',
-              style: Theme.of(context).textTheme.titleSmall,
+              classroomProblemMessage(ClassroomProblem.signInExpired),
+              style: TextStyle(color: theme.colorScheme.error),
             ),
-            const SizedBox(height: 8),
-            DropdownButtonFormField<int>(
-              isExpanded: true,
-              initialValue: link.courseId,
-              decoration: const InputDecoration(
-                labelText: 'Link to UniYaar course',
+            Align(
+              alignment: Alignment.centerLeft,
+              child: FilledButton.tonal(
+                onPressed: _actionInProgress
+                    ? null
+                    : () => _startOperation(() => _reconnect(email)),
+                child: const Text('Reconnect Classroom'),
               ),
-              items: [
-                for (final Course course in _courses)
-                  if (course.id != null)
-                    DropdownMenuItem<int>(
-                      value: course.id,
-                      child: Text(course.displayName),
-                    ),
-              ],
-              onChanged: _actionInProgress
-                  ? null
-                  : (int? courseId) =>
-                        _startOperation(() => _linkCourse(link, courseId)),
             ),
-            const SizedBox(height: 12),
-            if (link.courseId == null)
-              Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                children: [
-                  TextButton(
-                    onPressed: _actionInProgress
-                        ? null
-                        : () => _startOperation(() => _createCourse(link)),
-                    child: const Text('Create new course'),
-                  ),
-                  TextButton(
-                    onPressed: _actionInProgress
-                        ? null
-                        : () => _startOperation(() => _setIgnored(link, true)),
-                    child: const Text('Ignore'),
-                  ),
-                ],
-              )
-            else
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: _actionInProgress
-                      ? null
-                      : () => _startOperation(() => _setIgnored(link, true)),
-                  child: const Text('Ignore'),
-                ),
-              ),
           ],
-        ),
+          if (chosen.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 4),
+              child: Text('No courses chosen yet.'),
+            ),
+          for (final ClassroomLink link in chosen)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              leading: const Icon(Icons.class_outlined),
+              title: Text(link.classroomName),
+              subtitle: Text(_linkLabel(link)),
+            ),
+          Wrap(
+            spacing: 8,
+            children: [
+              TextButton(
+                onPressed: _actionInProgress
+                    ? null
+                    : () => _startOperation(() => _chooseCourses(email)),
+                child: const Text('Choose courses'),
+              ),
+              TextButton(
+                onPressed: _actionInProgress
+                    ? null
+                    : () => _startOperation(() => _disconnect(email)),
+                child: const Text('Disconnect'),
+              ),
+            ],
+          ),
+          const Divider(),
+        ],
       ),
     );
+  }
+
+  String _linkLabel(ClassroomLink link) {
+    final int? courseId = link.courseId;
+    final String? courseName = courseId == null ? null : _courseNames[courseId];
+    if (courseName == null) {
+      return 'Classroom only · work goes to Tasks';
+    }
+    return 'Linked to $courseName';
   }
 
   Widget _buildActionStatus() {
@@ -419,12 +376,15 @@ class _ClassroomConnectionCardState extends State<ClassroomConnectionCard> {
       );
     }
     final Object? error = _actionError;
-    if (error == null) {
+    String? message = _actionNote;
+    if (error != null) {
+      message = error is ClassroomReminderUpdateException
+          ? 'Classroom tasks were synced, but their reminders could not be updated.'
+          : classroomProblemMessage(classroomProblemFor(error));
+    }
+    if (message == null) {
       return const SizedBox.shrink();
     }
-    final String message = error is ClassroomReminderUpdateException
-        ? 'Classroom tasks were synced, but their reminders could not be updated.'
-        : classroomProblemMessage(classroomProblemFor(error));
     return Padding(
       padding: const EdgeInsets.only(top: 8),
       child: Text(
@@ -455,19 +415,4 @@ class _ClassroomConnectionCardState extends State<ClassroomConnectionCard> {
     }
     return 'Last synced ${hours ~/ 24} d ago.';
   }
-
-  void _showMessage(String message) {
-    if (!mounted) {
-      return;
-    }
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
-  }
-}
-
-class _CourseDraft {
-  final String name;
-  final String creditHours;
-
-  const _CourseDraft({required this.name, required this.creditHours});
 }

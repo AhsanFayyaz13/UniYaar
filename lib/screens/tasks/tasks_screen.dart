@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 import '../../logic/time_labels.dart';
 import '../../models/course.dart';
 import '../../models/task.dart';
+import '../../repositories/classroom_repo.dart';
 import '../../repositories/course_repo.dart';
 import '../../repositories/settings_repo.dart';
 import '../../repositories/task_repo.dart';
@@ -40,6 +41,11 @@ class _TasksScreenState extends State<TasksScreen> {
   List<Task> _doneTasks = [];
   Map<int, String> _courseNames = {};
 
+  /// Classroom class names by coursework id, for work from a "Classroom
+  /// only" class that has no app course (e.g. "FYP F-23").
+  Map<String, String> _classroomNames = {};
+  ClassroomRepo? _classroomRepo;
+
   /// Classroom tasks added since the student last looked (shown as "New").
   final Set<String> _newTaskIds = {};
   bool _classroomOnly = false;
@@ -59,6 +65,12 @@ class _TasksScreenState extends State<TasksScreen> {
         context,
         listen: false,
       );
+      try {
+        _classroomRepo = Provider.of<ClassroomRepo>(context, listen: false);
+      } on ProviderNotFoundException {
+        // Only the labels need it, so Tasks still works without it.
+        _classroomRepo = null;
+      }
       _loadTasks();
     }
   }
@@ -79,6 +91,7 @@ class _TasksScreenState extends State<TasksScreen> {
       );
       final List<Course> courses = await _courseRepo!.getCourses();
       final Set<String> newIds = await _taskRepo!.takeNewClassroomTaskIds();
+      final Map<String, String> classroomNames = await _loadClassroomNames();
       final bool needsReconnect =
           await _settingsRepo!.getBool(SettingsKeys.classroomConnected) &&
           await _settingsRepo!.getBool(SettingsKeys.classroomNeedsReconnect);
@@ -92,6 +105,7 @@ class _TasksScreenState extends State<TasksScreen> {
           for (final Course course in courses)
             if (course.id != null) course.id!: course.displayName,
         };
+        _classroomNames = classroomNames;
         _newTaskIds.addAll(newIds);
         _needsReconnect = needsReconnect;
         _loading = false;
@@ -104,6 +118,20 @@ class _TasksScreenState extends State<TasksScreen> {
           _loading = false;
         });
       }
+    }
+  }
+
+  /// The labels are only a nicety, so a failure leaves them empty.
+  Future<Map<String, String>> _loadClassroomNames() async {
+    final ClassroomRepo? repo = _classroomRepo;
+    if (repo == null) {
+      return {};
+    }
+    try {
+      return await repo.getClassNamesByWorkId();
+    } catch (error) {
+      debugPrint('Could not load Classroom class names: $error');
+      return {};
     }
   }
 
@@ -284,7 +312,7 @@ class _TasksScreenState extends State<TasksScreen> {
   Widget _buildTaskCard(Task task) {
     final DateTime? dueAt = DateTime.tryParse(task.dueAt);
     final String courseName = task.courseId == null
-        ? ''
+        ? _classroomNames[task.externalId] ?? ''
         : _courseNames[task.courseId] ?? '';
     final String subtitle = [
       if (courseName.isNotEmpty) courseName,

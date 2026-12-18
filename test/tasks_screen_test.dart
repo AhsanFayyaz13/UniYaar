@@ -258,5 +258,6 @@ class _FakeClassroomSyncCoordinator extends ClassroomSyncCoordinator {
        );
 
   @override
-  Future<void> syncNow({DateTime? now}) async {}
+  Future<ClassroomSyncReport> syncNow({DateTime? now}) async =>
+      const ClassroomSyncReport();
 }

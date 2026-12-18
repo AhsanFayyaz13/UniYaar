@@ -1,17 +1,22 @@
 // Authenticates on request and reads active Classroom courses (SPEC §6.9).
-// The only file that uses Google packages. It also turns errors into
-// friendly messages for the Classroom screen, Today and Tasks.
+// Supports more than one Google account (schema v2): each account is synced
+// silently by its email, and only prompts when the student taps Connect or
+// Reconnect. The only file that uses Google packages. It also turns errors
+// into friendly messages for the Classroom screen, Today and Tasks.
 
 import 'dart:async';
 import 'dart:io';
 
 import 'package:extension_google_sign_in_as_googleapis_auth/extension_google_sign_in_as_googleapis_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:googleapis/classroom/v1.dart' as classroom_api;
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart';
 
 import '../logic/classroom_mapper.dart';
 import '../models/classroom_course_data.dart';
 import '../models/classroom_course_work_data.dart';
+import '../models/classroom_item.dart';
 import '../models/classroom_link.dart';
 import '../models/classroom_submission_data.dart';
 import '../models/task.dart';
@@ -105,6 +110,7 @@ String classroomProblemMessage(ClassroomProblem problem) {
   }
 }
 
+/// Everything read from one Google account in one sync.
 class ClassroomSyncResult {
   final String email;
   final List<ClassroomLink> courses;
@@ -113,6 +119,9 @@ class ClassroomSyncResult {
   final Map<String, String> submissionStates;
   final Set<int> linkedCourseIds;
 
+  /// The coursework of each synced class, keyed by Classroom class id.
+  final Map<String, List<ClassroomItem>> workItems;
+
   const ClassroomSyncResult({
     required this.email,
     required this.courses,
@@ -120,6 +129,7 @@ class ClassroomSyncResult {
     required this.returnedCourseWorkIds,
     required this.submissionStates,
     required this.linkedCourseIds,
+    this.workItems = const {},
   });
 }
 
@@ -131,10 +141,14 @@ class ClassroomConnection {
 }
 
 class ClassroomService {
+  // Read-only scopes only (SPEC §6.9). Materials and announcements were
+  // added in schema v2 for the Classroom tab.
   static const List<String> _readOnlyScopes = [
     'https://www.googleapis.com/auth/classroom.courses.readonly',
     'https://www.googleapis.com/auth/classroom.coursework.me.readonly',
     'https://www.googleapis.com/auth/classroom.student-submissions.me.readonly',
+    'https://www.googleapis.com/auth/classroom.courseworkmaterials.readonly',
+    'https://www.googleapis.com/auth/classroom.announcements.readonly',
   ];
 
   final String? _serverClientId;
@@ -144,64 +158,49 @@ class ClassroomService {
   ClassroomService({this._serverClientId, GoogleSignIn? googleSignIn})
     : _googleSignIn = googleSignIn ?? GoogleSignIn.instance;
 
-  /// Signs in after a user action and lists active courses with read-only scope.
-  Future<ClassroomConnection> connectAndLoadCourses() async {
-    return _withInteractiveApi<ClassroomConnection>((
-      classroom_api.ClassroomApi classroom,
-      String email,
-    ) async {
-      final List<classroom_api.Course> courses = await _loadCourses(classroom);
-      final List<ClassroomCourseData> courseData = courses
-          .map(
-            (classroom_api.Course course) => ClassroomCourseData(
-              id: course.id,
-              name: course.name,
-              section: course.section,
-            ),
-          )
-          .toList();
-      return ClassroomConnection(
-        email: email,
-        courses: mapClassroomCourses(courseData),
-      );
-    });
-  }
-
-  /// Fetches linked coursework and submissions without changing Classroom data.
-  Future<ClassroomSyncResult> syncLinkedCourses(
-    List<ClassroomLink> links, {
-    DateTime? now,
-  }) async {
-    return _withInteractiveApi<ClassroomSyncResult>(
-      (classroom_api.ClassroomApi classroom, String email) =>
-          _syncLinkedCourses(classroom, links, email: email, now: now),
-    );
-  }
-
   /// True when this build has a Google client ID, so Connect can work.
   bool get isConfigured {
     final String? serverClientId = _serverClientId?.trim();
     return serverClientId != null && serverClientId.isNotEmpty;
   }
 
-  /// Attempts a non-interactive sync for an already-authorized Google account.
-  /// Returns null when the student has to sign in again.
-  Future<ClassroomSyncResult?> syncIfAuthorized(
-    List<ClassroomLink> links, {
+  /// After the student taps Connect or Add another account: Google shows its
+  /// account picker and consent screen, then the account's classes are read.
+  Future<ClassroomConnection> connectAccount() async {
+    await _ensureInitialized();
+    if (!_googleSignIn.supportsAuthenticate()) {
+      throw StateError('Google sign-in is unavailable on this device.');
+    }
+    final GoogleSignInAccount account = await _googleSignIn.authenticate();
+    final GoogleSignInClientAuthorization authorization = await account
+        .authorizationClient
+        .authorizeScopes(_readOnlyScopes);
+    return _loadConnection(authorization, account.email);
+  }
+
+  /// After the student taps Reconnect for one account: asks Google again for
+  /// that account only (no account picker), then reads its classes.
+  Future<ClassroomConnection> reconnectAccount(String email) async {
+    final GoogleSignInClientAuthorization? authorization =
+        await _authorizationFor(email, prompt: true);
+    if (authorization == null) {
+      throw const GoogleSignInException(
+        code: GoogleSignInExceptionCode.canceled,
+      );
+    }
+    return _loadConnection(authorization, email);
+  }
+
+  /// Syncs one account without showing anything. Returns null when Google
+  /// needs the student to reconnect that account (e.g. after 7 days in
+  /// Testing mode, or after new scopes were added).
+  Future<ClassroomSyncResult?> syncAccount(
+    String email,
+    List<ClassroomLink> chosenLinks, {
     DateTime? now,
   }) async {
-    await _ensureInitialized();
-    final Future<GoogleSignInAccount?>? signInAttempt = _googleSignIn
-        .attemptLightweightAuthentication();
-    if (signInAttempt == null) {
-      return null;
-    }
-    final GoogleSignInAccount? account = await signInAttempt;
-    if (account == null) {
-      return null;
-    }
-    final authorization = await account.authorizationClient
-        .authorizationForScopes(_readOnlyScopes);
+    final GoogleSignInClientAuthorization? authorization =
+        await _authorizationFor(email, prompt: false);
     if (authorization == null) {
       return null;
     }
@@ -210,10 +209,10 @@ class ClassroomService {
       final classroom_api.ClassroomApi classroom = classroom_api.ClassroomApi(
         client,
       );
-      return await _syncLinkedCourses(
+      return await _syncChosenCourses(
         classroom,
-        links,
-        email: account.email,
+        chosenLinks,
+        email: email,
         now: now,
       );
     } finally {
@@ -221,17 +220,73 @@ class ClassroomService {
     }
   }
 
-  Future<ClassroomSyncResult> _syncLinkedCourses(
-    classroom_api.ClassroomApi classroom,
-    List<ClassroomLink> links, {
-    required String email,
-    DateTime? now,
+  /// Forgets an account. Disconnecting the last account also signs out of
+  /// Google in this app. Errors are ignored: the local data is removed
+  /// either way, and nothing on Google is changed.
+  Future<void> forgetAccount({required bool lastAccount}) async {
+    if (!lastAccount) {
+      return;
+    }
+    try {
+      await _ensureInitialized();
+      await _googleSignIn.disconnect();
+    } catch (error) {
+      debugPrint('Google sign-out after disconnect failed: $error');
+    }
+  }
+
+  /// Gets an access token for one account by its email. With [prompt] false
+  /// it never shows anything and returns null if Google needs the student.
+  Future<GoogleSignInClientAuthorization?> _authorizationFor(
+    String email, {
+    required bool prompt,
   }) async {
-    final List<classroom_api.Course> activeCourses = await _loadCourses(
-      classroom,
-    );
-    final List<ClassroomLink> courseLinks = mapClassroomCourses(
-      activeCourses
+    await _ensureInitialized();
+    // google_sign_in only targets the last signed-in account, so the
+    // platform call is used to pick the account by email.
+    final ClientAuthorizationTokenData? tokens = await GoogleSignInPlatform
+        .instance
+        .clientAuthorizationTokensForScopes(
+          ClientAuthorizationTokensForScopesParameters(
+            request: AuthorizationRequestDetails(
+              scopes: _readOnlyScopes,
+              userId: null,
+              email: email,
+              promptIfUnauthorized: prompt,
+            ),
+          ),
+        );
+    if (tokens == null) {
+      return null;
+    }
+    return GoogleSignInClientAuthorization(accessToken: tokens.accessToken);
+  }
+
+  Future<ClassroomConnection> _loadConnection(
+    GoogleSignInClientAuthorization authorization,
+    String email,
+  ) async {
+    final client = authorization.authClient(scopes: _readOnlyScopes);
+    try {
+      final classroom_api.ClassroomApi classroom = classroom_api.ClassroomApi(
+        client,
+      );
+      final List<classroom_api.Course> courses = await _loadCourses(classroom);
+      return ClassroomConnection(
+        email: email,
+        courses: _toLinks(courses, email),
+      );
+    } finally {
+      client.close();
+    }
+  }
+
+  List<ClassroomLink> _toLinks(
+    List<classroom_api.Course> courses,
+    String email,
+  ) {
+    return mapClassroomCourses(
+      courses
           .map(
             (classroom_api.Course course) => ClassroomCourseData(
               id: course.id,
@@ -240,7 +295,20 @@ class ClassroomService {
             ),
           )
           .toList(),
+      accountEmail: email,
     );
+  }
+
+  Future<ClassroomSyncResult> _syncChosenCourses(
+    classroom_api.ClassroomApi classroom,
+    List<ClassroomLink> links, {
+    required String email,
+    DateTime? now,
+  }) async {
+    final List<classroom_api.Course> activeCourses = await _loadCourses(
+      classroom,
+    );
+    final List<ClassroomLink> courseLinks = _toLinks(activeCourses, email);
     final Set<String> activeCourseIds = courseLinks
         .map((ClassroomLink link) => link.classroomCourseId)
         .toSet();
@@ -249,15 +317,16 @@ class ClassroomService {
     final Set<String> returnedCourseWorkIds = {};
     final Map<String, String> submissionStates = {};
     final Set<int> linkedCourseIds = {};
+    final Map<String, List<ClassroomItem>> workItems = {};
 
     for (final ClassroomLink link in links) {
-      final int? courseId = link.courseId;
-      if (link.ignored ||
-          courseId == null ||
-          !activeCourseIds.contains(link.classroomCourseId)) {
+      if (link.ignored || !activeCourseIds.contains(link.classroomCourseId)) {
         continue;
       }
-      linkedCourseIds.add(courseId);
+      final int? courseId = link.courseId;
+      if (courseId != null) {
+        linkedCourseIds.add(courseId);
+      }
       final List<classroom_api.CourseWork> work = await _loadCourseWork(
         classroom,
         link.classroomCourseId,
@@ -291,6 +360,11 @@ class ClassroomService {
         }
       }
       tasks.addAll(mappedTasks);
+      workItems[link.classroomCourseId] = mapClassroomWorkItems(
+        classroomCourseId: link.classroomCourseId,
+        courseWork: workData,
+        submissions: submissionData,
+      );
     }
 
     return ClassroomSyncResult(
@@ -300,31 +374,8 @@ class ClassroomService {
       returnedCourseWorkIds: returnedCourseWorkIds,
       submissionStates: submissionStates,
       linkedCourseIds: linkedCourseIds,
+      workItems: workItems,
     );
-  }
-
-  Future<T> _withInteractiveApi<T>(
-    Future<T> Function(classroom_api.ClassroomApi classroom, String email)
-    action,
-  ) async {
-    await _ensureInitialized();
-    if (!_googleSignIn.supportsAuthenticate()) {
-      throw StateError('Google sign-in is unavailable on this device.');
-    }
-
-    final GoogleSignInAccount account = await _googleSignIn.authenticate();
-    final authorization = await account.authorizationClient.authorizeScopes(
-      _readOnlyScopes,
-    );
-    final client = authorization.authClient(scopes: _readOnlyScopes);
-    try {
-      final classroom_api.ClassroomApi classroom = classroom_api.ClassroomApi(
-        client,
-      );
-      return await action(classroom, account.email);
-    } finally {
-      client.close();
-    }
   }
 
   Future<List<classroom_api.Course>> _loadCourses(
@@ -395,6 +446,9 @@ class ClassroomService {
       dueDay: work.dueDate?.day,
       dueHour: work.dueTime?.hours,
       dueMinute: work.dueTime?.minutes,
+      description: work.description,
+      creationTime: work.creationTime,
+      maxPoints: work.maxPoints,
     );
   }
 
@@ -404,13 +458,9 @@ class ClassroomService {
     return ClassroomSubmissionData(
       courseWorkId: submission.courseWorkId,
       state: submission.state,
+      late: submission.late ?? false,
+      assignedGrade: submission.assignedGrade,
     );
-  }
-
-  /// Revokes the signed-in account's authorization when the user disconnects.
-  Future<void> disconnect() async {
-    await _ensureInitialized();
-    await _googleSignIn.disconnect();
   }
 
   Future<void> _ensureInitialized() async {
