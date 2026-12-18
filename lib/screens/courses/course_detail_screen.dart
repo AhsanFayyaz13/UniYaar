@@ -174,9 +174,22 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
       builder: (BuildContext context) => SlotFormSheet(courseId: courseId),
     );
     if (saved == true && mounted) {
-      setState(() {
-        _slotsFuture = _loadSlots();
-      });
+      await _afterSlotChange();
+    }
+  }
+
+  /// After a class time is added, edited or deleted: reload the list and
+  /// update the class reminders, so a deleted class doesn't still remind.
+  Future<void> _afterSlotChange() async {
+    setState(() {
+      _slotsFuture = _loadSlots();
+    });
+    try {
+      await context.read<NotificationService>().rescheduleAll();
+    } catch (error) {
+      debugPrint(
+        'Could not update reminders after a class time change: $error',
+      );
     }
   }
 
@@ -192,9 +205,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
           SlotFormSheet(courseId: courseId, slot: slot),
     );
     if (saved == true && mounted) {
-      setState(() {
-        _slotsFuture = _loadSlots();
-      });
+      await _afterSlotChange();
     }
   }
 

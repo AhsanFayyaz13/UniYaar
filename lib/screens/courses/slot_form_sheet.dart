@@ -1,4 +1,5 @@
-// Adds or edits a weekly class slot and warns about overlapping times.
+// Adds, edits or deletes a weekly class slot (Course detail → Classes) and
+// warns about overlapping times. Pops true when something was saved or deleted.
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -157,6 +158,18 @@ class _SlotFormSheetState extends State<SlotFormSheet> {
                   onPressed: _saving ? null : _saveSlot,
                   child: Text(_saving ? 'Saving…' : 'Save class time'),
                 ),
+                // Only a saved class time can be deleted.
+                if (widget.slot?.id != null) ...[
+                  const SizedBox(height: 8),
+                  TextButton.icon(
+                    onPressed: _saving ? null : _deleteSlot,
+                    style: TextButton.styleFrom(
+                      foregroundColor: Theme.of(context).colorScheme.error,
+                    ),
+                    icon: const Icon(Icons.delete_outline),
+                    label: const Text('Delete class time'),
+                  ),
+                ],
               ],
             ),
           ),
@@ -235,6 +248,53 @@ class _SlotFormSheetState extends State<SlotFormSheet> {
     } on PlatformException catch (error) {
       debugPrint('Saving class time failed: $error');
       _showMessage("Couldn't save the class time. Try again.");
+    } finally {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+        });
+      }
+    }
+  }
+
+  /// Deletes this class time after asking. Its past attendance is kept
+  /// (the database sets its slot to null), so the meter doesn't change.
+  Future<void> _deleteSlot() async {
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        title: const Text('Delete this class time?'),
+        content: const Text(
+          'Its reminders stop. Attendance you already marked is kept.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    setState(() {
+      _saving = true;
+    });
+    try {
+      await context.read<TimetableEditorRepo>().deleteClassSlot(
+        widget.slot!.id!,
+      );
+      if (mounted) {
+        Navigator.of(context).pop(true);
+      }
+    } on DatabaseException catch (error) {
+      debugPrint('Deleting class time failed: $error');
+      _showMessage("Couldn't delete the class time. Try again.");
     } finally {
       if (mounted) {
         setState(() {
