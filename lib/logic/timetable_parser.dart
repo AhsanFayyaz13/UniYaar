@@ -268,14 +268,11 @@ ParsedTimetableCell parseClassCell(String rawText) {
 
 /// Matches a sheet batch against the selected batch, e.g. `BSCS F23` matches `BSCS F23 A`.
 /// A batch without a section applies to all its sections; `BSCS F26 (A)` does not match F23.
+/// The miscellaneous row is written "BS MISC" in the timetable and "Miss." in
+/// the date sheet, so any misc spelling matches any other.
 bool batchMatches(String sheetBatchText, String selectedBatch) {
-  if (selectedBatch.trim().toUpperCase() == 'MISC') {
-    return sheetBatchText
-        .split('/')
-        .any(
-          (String part) =>
-              RegExp(r'^\s*miss', caseSensitive: false).hasMatch(part),
-        );
+  if (_isMiscBatch(selectedBatch)) {
+    return sheetBatchText.split('/').any(_isMiscBatch);
   }
   final RegExpMatch? selected = _batchPattern.firstMatch(selectedBatch);
   if (selected == null) {
@@ -286,7 +283,7 @@ bool batchMatches(String sheetBatchText, String selectedBatch) {
   final String selectedSection = (selected.group(3) ?? '').toUpperCase();
 
   for (final String part in sheetBatchText.split('/')) {
-    if (RegExp(r'^\s*miss', caseSensitive: false).hasMatch(part)) {
+    if (_isMiscBatch(part)) {
       continue;
     }
     final RegExpMatch? item = _batchPattern.firstMatch(part);
@@ -303,6 +300,11 @@ bool batchMatches(String sheetBatchText, String selectedBatch) {
     }
   }
   return false;
+}
+
+/// True for the miscellaneous row: "BS MISC", "MISC" or "Miss.".
+bool _isMiscBatch(String text) {
+  return RegExp(r'\bmis(?:c|s)', caseSensitive: false).hasMatch(text);
 }
 
 /// Finds the first grid header with at least three time ranges, e.g. SPEC row 7.

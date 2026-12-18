@@ -15,12 +15,14 @@ class TimetableImportRepo {
   TimetableImportRepo({Future<Database> Function()? openDb})
     : _openDb = openDb ?? AppDatabase.instance;
 
-  /// Replaces imported slots and saves the chosen batch in one transaction.
+  /// Replaces imported slots and saves the chosen batch and the classes from
+  /// other sections (see logic/import_extras.dart) in one transaction.
   Future<void> importTimetable({
     required String batch,
     required List<Course> courses,
     required List<TimetableSession> sessions,
     required List<TimetableOtherItem> events,
+    String extraClasses = '',
   }) async {
     if (batch.trim().isEmpty) {
       throw ArgumentError.value(batch, 'batch', 'Must not be empty.');
@@ -84,6 +86,11 @@ class TimetableImportRepo {
       await txn.insert('settings', {
         'key': SettingsKeys.myBatch,
         'value': batch.trim(),
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      // Classes from other sections, so the next import ticks them again.
+      await txn.insert('settings', {
+        'key': SettingsKeys.importExtraClasses,
+        'value': extraClasses,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
     });
   }

@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../logic/exam_import_mapper.dart';
 import '../../logic/exam_sheet_parser.dart';
+import '../../logic/import_extras.dart';
 import '../../logic/timetable_import_mapper.dart';
 import '../../logic/timetable_parser.dart';
 import '../../models/course.dart';
@@ -20,14 +21,20 @@ enum TimetableImportMode { timetable, exams }
 class TimetableImportScreen extends StatefulWidget {
   final TimetableImportMode? initialMode;
 
-  const TimetableImportScreen({super.key, this.initialMode});
+  /// Opens and reads the file. Tests pass a fake that skips the picker.
+  final TimetableImportService service;
+
+  const TimetableImportScreen({
+    super.key,
+    this.initialMode,
+    this.service = const TimetableImportService(),
+  });
 
   @override
   State<TimetableImportScreen> createState() => _TimetableImportScreenState();
 }
 
 class _TimetableImportScreenState extends State<TimetableImportScreen> {
-  final TimetableImportService _service = const TimetableImportService();
   CourseRepo? _courseRepo;
   SettingsRepo? _settingsRepo;
   TimetableImportRepo? _importRepo;
@@ -47,7 +54,13 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
   final Map<String, String> _courseNames = {};
   final Map<String, String> _shortNames = {};
   final Map<String, double> _creditHours = {};
-  bool _showOtherBatches = false;
+
+  /// Other sections the student also takes classes in (e.g. BS MISC),
+  /// shown as their own groups under "Classes from other sections".
+  final List<String> _extraBatches = [];
+
+  /// Extra classes saved by the last timetable import, ticked again.
+  List<ExtraClass> _savedExtras = [];
 
   /// True when the timetable came from a CSV file, which loses merged cells.
   bool _fromCsv = false;
@@ -66,7 +79,7 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
       _mode = mode;
     });
     try {
-      final PickedImportFile? file = await _service.pickFile();
+      final PickedImportFile? file = await widget.service.pickFile();
       if (file == null) {
         if (mounted) {
           setState(() {
@@ -78,11 +91,12 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
       }
 
       final List<Course> courses = await _courseRepo!.getCourses();
+      _savedExtras = decodeExtraClasses(
+        await _settingsRepo!.getString(SettingsKeys.importExtraClasses),
+      );
       if (mode == TimetableImportMode.timetable) {
-        final List<ParsedTimetableSheet> sheets = _service.parseTimetableFile(
-          fileName: file.name,
-          bytes: file.bytes,
-        );
+        final List<ParsedTimetableSheet> sheets = widget.service
+            .parseTimetableFile(fileName: file.name, bytes: file.bytes);
         final String? savedBatch = await _settingsRepo!.getString(
           SettingsKeys.myBatch,
         );
@@ -103,7 +117,7 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
         });
         _selectTimetableBatch(_batch);
       } else {
-        final List<ParsedExamSheet> sheets = _service.parseExamFile(
+        final List<ParsedExamSheet> sheets = widget.service.parseExamFile(
           fileName: file.name,
           bytes: file.bytes,
         );
@@ -146,7 +160,20 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
             if (batchMatches(sheet.result.sessions[index].batch, batch)) index,
         ]);
       _selectedEvents.clear();
-      _showOtherBatches = false;
+      // Tick the classes from other sections picked last time.
+      _extraBatches.clear();
+      for (final ExtraClass extra in _savedExtras) {
+        for (int index = 0; index < sheet.result.sessions.length; index++) {
+          final TimetableSession session = sheet.result.sessions[index];
+          if (!batchMatches(session.batch, batch) &&
+              matchesExtraClass(session.batch, session.code, extra)) {
+            _selectedSessions.add(index);
+            if (!_extraBatches.contains(extra.batch)) {
+              _extraBatches.add(extra.batch);
+            }
+          }
+        }
+      }
       _resetCourseDrafts();
     });
   }
@@ -167,6 +194,22 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
                 !_isPast(sheet.result.exams[index], now))
               index,
         ]);
+      // Also tick upcoming exams of classes taken in other sections.
+      _extraBatches.clear();
+      for (final ExtraClass extra in _savedExtras) {
+        for (int index = 0; index < sheet.result.exams.length; index++) {
+          final ParsedExam exam = sheet.result.exams[index];
+          if (!batchMatches(exam.batches, batch) &&
+              matchesExtraClass(exam.batches, exam.code, extra)) {
+            if (!_isPast(exam, now)) {
+              _selectedExams.add(index);
+            }
+            if (!_extraBatches.contains(extra.batch)) {
+              _extraBatches.add(extra.batch);
+            }
+          }
+        }
+      }
       _courseChoices.clear();
       for (final ParsedExam exam in sheet.result.exams) {
         final Course? matched = matchExamCourse(exam, _courses);
@@ -289,6 +332,7 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
         courses: courses,
         sessions: sessions,
         events: events,
+        extraClasses: encodeExtraClasses(_timetableExtras(sheet, batch)),
       );
       if (mounted) {
         ScaffoldMessenger.of(context)
@@ -333,6 +377,7 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
     });
     try {
       await _importRepo!.importExams(tasks);
+      await _rememberExamExtras(sheet);
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(const SnackBar(content: Text('Exams imported.')));
@@ -347,6 +392,117 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
         });
       }
     }
+  }
+
+  /// The selected classes from other sections, as "section + code" pairs.
+  List<ExtraClass> _timetableExtras(ParsedTimetableSheet sheet, String batch) {
+    final List<ExtraClass> extras = [];
+    for (final int index in _selectedSessions) {
+      final TimetableSession session = sheet.result.sessions[index];
+      final String? code = normalizeCourseCode(session.code);
+      if (code == null || batchMatches(session.batch, batch)) {
+        continue;
+      }
+      for (final String extraBatch in _extraBatches) {
+        if (batchMatches(session.batch, extraBatch)) {
+          extras.add(ExtraClass(batch: extraBatch, code: code));
+          break;
+        }
+      }
+    }
+    return extras;
+  }
+
+  /// Adds exams picked from other sections to the saved extras, so the
+  /// next exam import ticks them too. Failing here never undoes the import.
+  Future<void> _rememberExamExtras(ParsedExamSheet sheet) async {
+    final String? batch = _batch;
+    if (batch == null) {
+      return;
+    }
+    final List<ExtraClass> extras = List.of(_savedExtras);
+    for (final int index in _selectedExams) {
+      final ParsedExam exam = sheet.result.exams[index];
+      final String? code = normalizeCourseCode(exam.code ?? '');
+      if (code == null || batchMatches(exam.batches, batch)) {
+        continue;
+      }
+      for (final String extraBatch in _extraBatches) {
+        if (batchMatches(exam.batches, extraBatch)) {
+          extras.add(ExtraClass(batch: extraBatch, code: code));
+          break;
+        }
+      }
+    }
+    try {
+      await _settingsRepo!.setString(
+        SettingsKeys.importExtraClasses,
+        encodeExtraClasses(extras),
+      );
+    } catch (error) {
+      debugPrint('Could not remember extra exams: $error');
+    }
+  }
+
+  /// Asks which other section to add classes or exams from.
+  Future<void> _addExtraSection(List<String> allBatches) async {
+    final List<String> taken = [?_batch, ..._extraBatches];
+    final List<String> choices = [
+      for (final String batch in allBatches)
+        if (!taken.any((String other) => _sameSection(batch, other))) batch,
+    ];
+    final String? picked = await showDialog<String>(
+      context: context,
+      builder: (BuildContext context) => SimpleDialog(
+        title: const Text('Choose a section'),
+        children: [
+          for (final String batch in choices)
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(context).pop(batch),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(batch),
+              ),
+            ),
+        ],
+      ),
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        _extraBatches.add(picked);
+      });
+    }
+  }
+
+  /// True when two names mean the same section, e.g. "BS MISC" in the
+  /// timetable and "Miss." in the date sheet.
+  bool _sameSection(String first, String second) {
+    return batchMatches(first, second) && batchMatches(second, first);
+  }
+
+  /// Removes a section group and unticks everything in it.
+  void _removeExtraSection(String extraBatch, bool isTimetable) {
+    final String mainBatch = _batch ?? '';
+    setState(() {
+      _extraBatches.remove(extraBatch);
+      if (isTimetable) {
+        final List<TimetableSession> sessions =
+            _timetableSheet!.result.sessions;
+        _selectedSessions.removeWhere(
+          (int index) =>
+              batchMatches(sessions[index].batch, extraBatch) &&
+              !batchMatches(sessions[index].batch, mainBatch),
+        );
+        _resetCourseDrafts();
+      } else {
+        final List<ParsedExam> exams = _examSheet!.result.exams;
+        _selectedExams.removeWhere(
+          (int index) =>
+              batchMatches(exams[index].batches, extraBatch) &&
+              !batchMatches(exams[index].batches, mainBatch),
+        );
+      }
+    });
   }
 
   Course? _courseById(int? id) {
@@ -589,9 +745,7 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
     final ParsedTimetableSheet sheet = _timetableSheet!;
     final List<int> visibleSessionIndexes = [
       for (int index = 0; index < sheet.result.sessions.length; index++)
-        if (_showOtherBatches ||
-            batchMatches(sheet.result.sessions[index].batch, batch))
-          index,
+        if (batchMatches(sheet.result.sessions[index].batch, batch)) index,
     ];
     final List<int> visibleEventIndexes = [
       for (int index = 0; index < sheet.result.otherItems.length; index++)
@@ -613,18 +767,26 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
         if (_problemsFor(sheet, batch).isNotEmpty)
           _buildProblems(_problemsFor(sheet, batch)),
         Text('Your classes', style: Theme.of(context).textTheme.titleMedium),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Add from another row'),
-          value: _showOtherBatches,
-          onChanged: (bool value) {
-            setState(() {
-              _showOtherBatches = value;
-            });
-          },
-        ),
         for (final int index in visibleSessionIndexes)
           _buildSessionTile(index, sheet.result.sessions[index]),
+        const SizedBox(height: 16),
+        Text(
+          'Classes from other sections',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'Taking a course with another section, such as BS MISC? Add that '
+          'section and tick the courses you take there.',
+        ),
+        for (final String extraBatch in _extraBatches)
+          _buildExtraClassGroup(sheet, batch, extraBatch),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: () => _addExtraSection(sheet.result.batches),
+          icon: const Icon(Icons.add),
+          label: const Text('Add classes from another section'),
+        ),
         if (visibleEventIndexes.isNotEmpty) ...[
           const SizedBox(height: 16),
           Text(
@@ -644,6 +806,84 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
             _buildCourseReview(suggestion),
         ],
       ],
+    );
+  }
+
+  /// One other section: its title, a remove button, and one tick box per
+  /// course (ticking it adds all of that course's weekly classes).
+  Widget _buildExtraClassGroup(
+    ParsedTimetableSheet sheet,
+    String mainBatch,
+    String extraBatch,
+  ) {
+    // Indexes of this section's classes, grouped by course code.
+    final Map<String, List<int>> byCode = {};
+    for (int index = 0; index < sheet.result.sessions.length; index++) {
+      final TimetableSession session = sheet.result.sessions[index];
+      if (batchMatches(session.batch, extraBatch) &&
+          !batchMatches(session.batch, mainBatch)) {
+        final String code = normalizeCourseCode(session.code) ?? session.code;
+        byCode.putIfAbsent(code, () => []).add(index);
+      }
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildExtraHeader(extraBatch, isTimetable: true),
+        if (byCode.isEmpty) Text('No classes found for $extraBatch.'),
+        for (final MapEntry<String, List<int>> course in byCode.entries)
+          _buildExtraCourseTile(sheet, course.key, course.value),
+      ],
+    );
+  }
+
+  Widget _buildExtraHeader(String extraBatch, {required bool isTimetable}) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              extraBatch,
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+          ),
+          IconButton(
+            tooltip: 'Remove $extraBatch',
+            onPressed: () => _removeExtraSection(extraBatch, isTimetable),
+            icon: const Icon(Icons.close),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildExtraCourseTile(
+    ParsedTimetableSheet sheet,
+    String code,
+    List<int> indexes,
+  ) {
+    final TimetableSession first = sheet.result.sessions[indexes.first];
+    final String times = [
+      for (final int index in indexes)
+        '${_weekdayName(sheet.result.sessions[index].day).substring(0, 3)} '
+            '${sheet.result.sessions[index].start}',
+    ].join(' · ');
+    return CheckboxListTile(
+      contentPadding: EdgeInsets.zero,
+      value: indexes.every(_selectedSessions.contains),
+      title: Text('$code ${first.name ?? ''}'.trim()),
+      subtitle: Text(times),
+      onChanged: (bool? value) {
+        setState(() {
+          if (value == true) {
+            _selectedSessions.addAll(indexes);
+          } else {
+            _selectedSessions.removeAll(indexes);
+          }
+          _resetCourseDrafts();
+        });
+      },
     );
   }
 
@@ -778,18 +1018,20 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
     );
   }
 
-  /// The cells we couldn't read in the student's own batch rows (or every
-  /// row when "Add from another row" is on). A stray mark in someone else's
-  /// row doesn't affect this student, so it isn't shown to them.
+  /// The cells we couldn't read in the student's own batch rows and the
+  /// other sections they added. A stray mark in someone else's row doesn't
+  /// affect this student, so it isn't shown to them.
   List<TimetableParseProblem> _problemsFor(
     ParsedTimetableSheet sheet,
     String batch,
   ) {
     return [
       for (final TimetableParseProblem problem in sheet.result.problems)
-        if (_showOtherBatches ||
-            problem.batch == null ||
-            batchMatches(problem.batch!, batch))
+        if (problem.batch == null ||
+            batchMatches(problem.batch!, batch) ||
+            _extraBatches.any(
+              (String extra) => batchMatches(problem.batch!, extra),
+            ))
           problem,
     ];
   }
@@ -860,6 +1102,24 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
           ),
         for (final int index in indexes)
           _buildExamTile(index, sheet.result.exams[index]),
+        const SizedBox(height: 16),
+        Text(
+          'Exams from other sections',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        for (final String extraBatch in _extraBatches) ...[
+          _buildExtraHeader(extraBatch, isTimetable: false),
+          for (int index = 0; index < sheet.result.exams.length; index++)
+            if (batchMatches(sheet.result.exams[index].batches, extraBatch) &&
+                !batchMatches(sheet.result.exams[index].batches, batch))
+              _buildExamTile(index, sheet.result.exams[index]),
+        ],
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: () => _addExtraSection(_examBatches()),
+          icon: const Icon(Icons.add),
+          label: const Text('Add exams from another section'),
+        ),
       ],
     );
   }
