@@ -1,4 +1,5 @@
-// Shows one course and lets the student add or edit its weekly class slots.
+// Course detail (SPEC §4 screen 4): tabs for the course's weekly class slots
+// and its Marks (US-15).
 
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +10,7 @@ import '../../models/course.dart';
 import '../../repositories/course_repo.dart';
 import '../../repositories/timetable_editor_repo.dart';
 import '../../utils/constants.dart';
+import '../grades/marks_tab.dart';
 import 'course_form_screen.dart';
 import 'slot_form_sheet.dart';
 
@@ -21,7 +23,9 @@ class CourseDetailScreen extends StatefulWidget {
   State<CourseDetailScreen> createState() => _CourseDetailScreenState();
 }
 
-class _CourseDetailScreenState extends State<CourseDetailScreen> {
+class _CourseDetailScreenState extends State<CourseDetailScreen>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabController;
   late Course _course;
   CourseRepo? _courseRepo;
   TimetableEditorRepo? _timetableRepo;
@@ -31,6 +35,20 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
   void initState() {
     super.initState();
     _course = widget.course;
+    _tabController = TabController(length: 2, vsync: this);
+    // Rebuild when the tab changes so the "Add class time" button only shows
+    // on the Classes tab.
+    _tabController.addListener(() {
+      if (!_tabController.indexIsChanging) {
+        setState(() {});
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
   }
 
   @override
@@ -119,64 +137,80 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             icon: const Icon(Icons.edit_outlined),
           ),
         ],
+        bottom: TabBar(
+          controller: _tabController,
+          tabs: const [
+            Tab(text: 'Classes'),
+            Tab(text: 'Marks'),
+          ],
+        ),
       ),
-      body: FutureBuilder<List<ClassSlot>>(
-        future: _slotsFuture,
-        builder:
-            (BuildContext context, AsyncSnapshot<List<ClassSlot>> snapshot) {
-              if (snapshot.connectionState != ConnectionState.done) {
-                return const Center(child: CircularProgressIndicator());
-              }
-              if (snapshot.hasError) {
-                return _buildError(snapshot.error!);
-              }
-              final List<ClassSlot>? slots = snapshot.data;
-              if (slots == null) {
-                return _buildError(
-                  StateError('Class times could not be loaded.'),
-                );
-              }
-              return ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  Card(
-                    child: ListTile(
-                      leading: CircleAvatar(
-                        backgroundColor: Color(_course.color),
-                        child: const Icon(Icons.school, color: Colors.white),
-                      ),
-                      title: Text(_course.name),
-                      subtitle: Text(
-                        [
-                          if (_course.code != null) _course.code!,
-                          '${_course.creditHours} credits',
-                          if (_course.instructor != null) _course.instructor!,
-                        ].join(' · '),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    'Weekly class times',
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  if (slots.isEmpty)
-                    const Card(
-                      child: Padding(
-                        padding: EdgeInsets.all(16),
-                        child: Text('No class times added.'),
-                      ),
-                    ),
-                  for (final ClassSlot slot in slots) _buildSlotCard(slot),
-                ],
-              );
-            },
+      body: TabBarView(
+        controller: _tabController,
+        children: [
+          _buildClassesTab(),
+          MarksTab(courseId: _course.id!),
+        ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _addSlot,
-        icon: const Icon(Icons.add),
-        label: const Text('Add class time'),
-      ),
+      floatingActionButton: _tabController.index == 0
+          ? FloatingActionButton.extended(
+              onPressed: _addSlot,
+              icon: const Icon(Icons.add),
+              label: const Text('Add class time'),
+            )
+          : null,
+    );
+  }
+
+  Widget _buildClassesTab() {
+    return FutureBuilder<List<ClassSlot>>(
+      future: _slotsFuture,
+      builder: (BuildContext context, AsyncSnapshot<List<ClassSlot>> snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snapshot.hasError) {
+          return _buildError(snapshot.error!);
+        }
+        final List<ClassSlot>? slots = snapshot.data;
+        if (slots == null) {
+          return _buildError(StateError('Class times could not be loaded.'));
+        }
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Card(
+              child: ListTile(
+                leading: CircleAvatar(
+                  backgroundColor: Color(_course.color),
+                  child: const Icon(Icons.school, color: Colors.white),
+                ),
+                title: Text(_course.name),
+                subtitle: Text(
+                  [
+                    if (_course.code != null) _course.code!,
+                    '${_course.creditHours} credits',
+                    if (_course.instructor != null) _course.instructor!,
+                  ].join(' · '),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Weekly class times',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            if (slots.isEmpty)
+              const Card(
+                child: Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text('No class times added.'),
+                ),
+              ),
+            for (final ClassSlot slot in slots) _buildSlotCard(slot),
+          ],
+        );
+      },
     );
   }
 
