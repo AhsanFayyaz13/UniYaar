@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Splash background: the same as the app's light background (theme.dart), so opening the app has no colour flash. -->
+    <color name="splash_background">#F8FAFC</color>
+</resources>
