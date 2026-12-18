@@ -240,6 +240,7 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
             (value == null || value.trim().isEmpty) ? 'Enter a title.' : null,
       ),
       DropdownButtonFormField<String>(
+        isExpanded: true,
         initialValue: _kind,
         decoration: const InputDecoration(labelText: 'Type'),
         items: [
@@ -258,6 +259,7 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
         },
       ),
       DropdownButtonFormField<int?>(
+        isExpanded: true,
         initialValue: _courseIdIfKnown(),
         decoration: const InputDecoration(labelText: 'Course'),
         items: [

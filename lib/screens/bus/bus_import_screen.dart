@@ -323,6 +323,7 @@ class _BusImportScreenState extends State<BusImportScreen> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: DropdownButtonFormField<String>(
+              isExpanded: true,
               key: ValueKey<String>('sheet:${sheet.name}'),
               initialValue: sheet.name,
               decoration: const InputDecoration(labelText: 'Sheet'),
@@ -419,6 +420,7 @@ class _BusImportScreenState extends State<BusImportScreen> {
               const Text('Select at least one departure for this route.')
             else
               DropdownButtonFormField<String>(
+                isExpanded: true,
                 key: ValueKey<String>(
                   'my-stop:${draft.routeName}:${draft.myStop ?? ''}',
                 ),

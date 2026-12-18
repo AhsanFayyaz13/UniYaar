@@ -18,6 +18,7 @@ import '../../widgets/classroom_connection_card.dart';
 import '../setup/app_startup_gate.dart';
 import 'grading_scale_screen.dart';
 import 'profile_screen.dart';
+import '../../widgets/error_state.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -147,27 +148,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Widget _buildLoadError(Object error) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('Settings could not be loaded.'),
-            const SizedBox(height: 8),
-            Text('$error', textAlign: TextAlign.center),
-            const SizedBox(height: 16),
-            FilledButton(
-              onPressed: () {
-                setState(() {
-                  _settingsFuture = _loadSettings();
-                });
-              },
-              child: const Text('Try again'),
-            ),
-          ],
-        ),
-      ),
+    debugPrint('Settings could not be loaded: $error');
+    return ErrorState(
+      title: 'Settings could not be loaded.',
+      onRetry: () {
+        setState(() {
+          _settingsFuture = _loadSettings();
+        });
+      },
     );
   }
 

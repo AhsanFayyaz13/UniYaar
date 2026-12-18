@@ -141,12 +141,22 @@ class WhatDoINeedScreen extends StatelessWidget {
         ? 'To pass (D)'
         : '${row.letter} (${formatNumber(row.minPercent)}%+)';
 
-    return ListTile(
-      dense: true,
-      title: Text(label),
-      trailing: Text(
-        text,
-        style: TextStyle(color: color, fontWeight: FontWeight.w600),
+    // Label on the left, result on the right; both wrap with large text.
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: Text(label)),
+          const SizedBox(width: 12),
+          Flexible(
+            child: Text(
+              text,
+              textAlign: TextAlign.end,
+              style: TextStyle(color: color, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -89,6 +89,7 @@ class _AddMarksSheetState extends State<AddMarksSheet> {
                 ),
                 const SizedBox(height: 16),
                 DropdownButtonFormField<int>(
+                  isExpanded: true,
                   initialValue: _componentId,
                   decoration: const InputDecoration(labelText: 'Component'),
                   items: [

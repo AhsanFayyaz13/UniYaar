@@ -491,6 +491,7 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
             children: [
               if (sheets.length > 1)
                 DropdownButtonFormField<String>(
+                  isExpanded: true,
                   initialValue: selectedSheet,
                   decoration: const InputDecoration(labelText: 'Sheet'),
                   items: [
@@ -522,6 +523,7 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
                   },
                 ),
               DropdownButtonFormField<String>(
+                isExpanded: true,
                 initialValue: batches.contains(batch) ? batch : null,
                 decoration: InputDecoration(
                   labelText: isTimetable ? 'Choose your batch' : 'Your batch',
@@ -709,6 +711,7 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
           children: [
             Text(code, style: Theme.of(context).textTheme.titleSmall),
             DropdownButtonFormField<int?>(
+              isExpanded: true,
               initialValue:
                   matchingCourses.any(
                     (Course course) => course.id == selectedId,
@@ -892,6 +895,7 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
               },
             ),
             DropdownButtonFormField<int?>(
+              isExpanded: true,
               initialValue:
                   choices.any((Course course) => course.id == selectedId)
                   ? selectedId

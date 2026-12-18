@@ -80,6 +80,7 @@ class _SlotFormSheetState extends State<SlotFormSheet> {
                 ),
                 const SizedBox(height: 16),
                 DropdownButtonFormField<int>(
+                  isExpanded: true,
                   initialValue: _weekday,
                   decoration: const InputDecoration(labelText: 'Weekday'),
                   items: [
@@ -121,6 +122,7 @@ class _SlotFormSheetState extends State<SlotFormSheet> {
                   decoration: const InputDecoration(labelText: 'Teacher'),
                 ),
                 DropdownButtonFormField<String>(
+                  isExpanded: true,
                   initialValue: _kind,
                   decoration: const InputDecoration(labelText: 'Class type'),
                   items: const [

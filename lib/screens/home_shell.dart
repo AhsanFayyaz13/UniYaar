@@ -35,39 +35,44 @@ class _HomeShellState extends State<HomeShell> {
           const MoreScreen(),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _selectedIndex,
-        onDestinationSelected: (int index) {
-          setState(() {
-            if (index == 0 && _selectedIndex != 0) {
-              _todayRefreshKey++;
-            }
-            // Reload Grades so new marks show up in the GPA.
-            if (index == 3 && _selectedIndex != 3) {
-              _gradesRefreshKey++;
-            }
-            _selectedIndex = index;
-          });
-        },
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.today_outlined),
-            selectedIcon: Icon(Icons.today),
-            label: 'Today',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.school_outlined),
-            selectedIcon: Icon(Icons.school),
-            label: 'Courses',
-          ),
-          NavigationDestination(icon: Icon(Icons.checklist), label: 'Tasks'),
-          NavigationDestination(
-            icon: Icon(Icons.grade_outlined),
-            selectedIcon: Icon(Icons.grade),
-            label: 'Grades',
-          ),
-          NavigationDestination(icon: Icon(Icons.more_horiz), label: 'More'),
-        ],
+      // The bar has a fixed height, so its labels grow at most 1.3×
+      // with large phone font sizes; the rest of the app grows fully.
+      bottomNavigationBar: MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.3,
+        child: NavigationBar(
+          selectedIndex: _selectedIndex,
+          onDestinationSelected: (int index) {
+            setState(() {
+              if (index == 0 && _selectedIndex != 0) {
+                _todayRefreshKey++;
+              }
+              // Reload Grades so new marks show up in the GPA.
+              if (index == 3 && _selectedIndex != 3) {
+                _gradesRefreshKey++;
+              }
+              _selectedIndex = index;
+            });
+          },
+          destinations: const [
+            NavigationDestination(
+              icon: Icon(Icons.today_outlined),
+              selectedIcon: Icon(Icons.today),
+              label: 'Today',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.school_outlined),
+              selectedIcon: Icon(Icons.school),
+              label: 'Courses',
+            ),
+            NavigationDestination(icon: Icon(Icons.checklist), label: 'Tasks'),
+            NavigationDestination(
+              icon: Icon(Icons.grade_outlined),
+              selectedIcon: Icon(Icons.grade),
+              label: 'Grades',
+            ),
+            NavigationDestination(icon: Icon(Icons.more_horiz), label: 'More'),
+          ],
+        ),
       ),
     );
   }

@@ -470,20 +470,12 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
                 ),
         ),
         const SizedBox(height: 10),
-        Row(
-          children: [
-            Text(
-              'Week $week of $totalWeeks',
-              style: theme.textTheme.labelLarge,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: LinearProgressIndicator(value: progress, minHeight: 6),
-              ),
-            ),
-          ],
+        // Text above the bar (not beside it), so it fits at any text size.
+        Text('Week $week of $totalWeeks', style: theme.textTheme.labelLarge),
+        const SizedBox(height: 6),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(4),
+          child: LinearProgressIndicator(value: progress, minHeight: 6),
         ),
       ],
     );
@@ -507,26 +499,22 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
           ? 'tomorrow'
           : 'in $days days';
       chips.add(
-        Chip(
-          avatar: Icon(
-            Icons.event_note,
-            size: 18,
-            color: colors.onTertiaryContainer,
-          ),
-          backgroundColor: colors.tertiaryContainer,
-          labelStyle: TextStyle(color: colors.onTertiaryContainer),
-          label: Text('$course ${exam.kind} $when'),
+        _buildInfoPill(
+          icon: Icons.event_note,
+          text: '$course ${exam.kind} $when',
+          background: colors.tertiaryContainer,
+          foreground: colors.onTertiaryContainer,
         ),
       );
     }
     final DateTime? finals = summary.extras.finalsExpected;
     if (finals != null) {
       chips.add(
-        Chip(
-          avatar: const Icon(Icons.flag_outlined, size: 18),
-          label: Text(
-            'Finals expected from ${DateFormat('d MMM').format(finals)}',
-          ),
+        _buildInfoPill(
+          icon: Icons.flag_outlined,
+          text: 'Finals expected from ${DateFormat('d MMM').format(finals)}',
+          background: colors.surfaceContainerHighest,
+          foreground: colors.onSurfaceVariant,
         ),
       );
     }
@@ -535,7 +523,34 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
     }
     return Padding(
       padding: const EdgeInsets.only(top: 12),
-      child: Wrap(spacing: 8, runSpacing: 4, children: chips),
+      child: Wrap(spacing: 8, runSpacing: 6, children: chips),
+    );
+  }
+
+  /// A rounded tag with an icon, like a chip, but its text wraps onto a
+  /// second line instead of being cut off (long course names).
+  Widget _buildInfoPill({
+    required IconData icon,
+    required String text,
+    required Color background,
+    required Color foreground,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 18, color: foreground),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(text, style: TextStyle(color: foreground)),
+          ),
+        ],
+      ),
     );
   }
 
@@ -641,9 +656,9 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
               due.text,
               style: TextStyle(color: dueColor, fontWeight: FontWeight.w600),
             ),
+            if (badge != null) ...[const SizedBox(height: 6), badge],
           ],
         ),
-        trailing: badge,
         onTap: task.link == null ? null : () => _openTaskLink(task),
       ),
     );
@@ -699,56 +714,57 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
 
     return Card(
       clipBehavior: Clip.antiAlias,
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(width: 6, color: courseColor),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
+      child: _CourseStripe(
+        color: courseColor,
+        width: 6,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
                       'Next class',
                       style: theme.textTheme.labelLarge?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      scheduledClass.displayName,
-                      style: theme.textTheme.headlineSmall,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(details.join(' · ')),
-                  ],
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(right: 16),
-              child: Center(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
                   ),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(appCornerRadius),
-                  ),
-                  child: Text(
-                    countdown,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      color: theme.colorScheme.onPrimaryContainer,
+                  const SizedBox(width: 8),
+                  // Flexible so the countdown wraps instead of overflowing
+                  // with very large text.
+                  Flexible(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.primaryContainer,
+                        borderRadius: BorderRadius.circular(appCornerRadius),
+                      ),
+                      child: Text(
+                        countdown,
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          color: theme.colorScheme.onPrimaryContainer,
+                        ),
+                      ),
                     ),
                   ),
-                ),
+                ],
               ),
-            ),
-          ],
+              const SizedBox(height: 6),
+              Text(
+                scheduledClass.displayName,
+                style: theme.textTheme.headlineSmall,
+              ),
+              const SizedBox(height: 4),
+              Text(details.join(' · ')),
+            ],
+          ),
         ),
       ),
     );
@@ -783,69 +799,64 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
 
     return Card(
       clipBehavior: Clip.antiAlias,
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(width: 5, color: Color(scheduledClass.course.color)),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            scheduledClass.displayName,
-                            style: theme.textTheme.titleMedium,
-                          ),
-                        ),
-                        Text(
-                          cancelled ? 'Cancelled' : status.label,
-                          style: TextStyle(
-                            color: statusColor,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
+      child: _CourseStripe(
+        color: Color(scheduledClass.course.color),
+        width: 5,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      scheduledClass.displayName,
+                      style: theme.textTheme.titleMedium,
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      details.join(' · '),
+                  ),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      cancelled ? 'Cancelled' : status.label,
+                      textAlign: TextAlign.end,
                       style: TextStyle(
-                        color: theme.colorScheme.onSurfaceVariant,
+                        color: statusColor,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                    if (scheduledClass.occurrence.slot.source == sourceImport ||
-                        autoPresent) ...[
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          if (scheduledClass.occurrence.slot.source ==
-                              sourceImport)
-                            const SourceBadge(label: 'imported'),
-                          if (autoPresent)
-                            Text(
-                              '✓ Present (auto)',
-                              style: TextStyle(color: statusColors.success),
-                            ),
-                        ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                details.join(' · '),
+                style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+              ),
+              if (scheduledClass.occurrence.slot.source == sourceImport ||
+                  autoPresent) ...[
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (scheduledClass.occurrence.slot.source == sourceImport)
+                      const SourceBadge(label: 'imported'),
+                    if (autoPresent)
+                      Text(
+                        '✓ Present (auto)',
+                        style: TextStyle(color: statusColors.success),
                       ),
-                    ],
-                    if (isClass) ...[
-                      const SizedBox(height: 10),
-                      _buildAttendanceButtons(scheduledClass),
-                    ],
                   ],
                 ),
-              ),
-            ),
-          ],
+              ],
+              if (isClass) ...[
+                const SizedBox(height: 10),
+                _buildAttendanceButtons(scheduledClass),
+              ],
+            ],
+          ),
         ),
       ),
     );
@@ -891,6 +902,33 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
   String _time(DateTime value) {
     return '${value.hour.toString().padLeft(2, '0')}:'
         '${value.minute.toString().padLeft(2, '0')}';
+  }
+}
+
+/// A coloured line down the left side of a card, in the course's colour.
+/// A left border is used (not a Row with a coloured box) so the card's
+/// height always fits its content, whatever the text size.
+class _CourseStripe extends StatelessWidget {
+  final Color color;
+  final double width;
+  final Widget child;
+
+  const _CourseStripe({
+    required this.color,
+    required this.width,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(
+          left: BorderSide(color: color, width: width),
+        ),
+      ),
+      child: child,
+    );
   }
 }
 

@@ -227,6 +227,7 @@ class _BusRouteFormScreenState extends State<BusRouteFormScreen> {
               ],
             ),
             DropdownButtonFormField<String>(
+              isExpanded: true,
               initialValue: departure.direction,
               decoration: const InputDecoration(labelText: 'Direction'),
               items: const [

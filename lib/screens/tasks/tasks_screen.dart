@@ -292,6 +292,7 @@ class _TasksScreenState extends State<TasksScreen> {
     ].join(' · ');
     final bool fromClassroom = task.source == sourceClassroom;
     final bool isNew = fromClassroom && _newTaskIds.contains(task.externalId);
+    final Widget? badge = _buildBadge(task, isNew);
 
     return Card(
       child: ListTile(
@@ -316,9 +317,11 @@ class _TasksScreenState extends State<TasksScreen> {
               const SizedBox(height: 2),
               _buildDueText(task, dueAt),
             ],
+            // The badge sits under the title, not on the right, so long
+            // titles keep the full width.
+            if (badge != null) ...[const SizedBox(height: 6), badge],
           ],
         ),
-        trailing: _buildBadge(task, isNew),
         onTap: () => _openForm(task: task),
       ),
     );

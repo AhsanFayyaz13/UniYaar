@@ -366,10 +366,14 @@ class _GradesScreenState extends State<GradesScreen> {
     return Expanded(
       child: Column(
         children: [
-          Text(
-            value,
-            style: Theme.of(context).textTheme.headlineMedium
-                ?.copyWith(color: textColor, fontWeight: FontWeight.w700),
+          // The number stays on one line and shrinks if there's no room.
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              value,
+              style: Theme.of(context).textTheme.headlineMedium
+                  ?.copyWith(color: textColor, fontWeight: FontWeight.w700),
+            ),
           ),
           const SizedBox(height: 2),
           Text(

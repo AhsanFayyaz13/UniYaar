@@ -46,7 +46,7 @@ class SourceBadge extends StatelessWidget {
             Icon(icon, size: 12, color: colors.onSurfaceVariant),
             const SizedBox(width: 3),
           ],
-          Text(label, style: style),
+          Flexible(child: Text(label, style: style)),
         ],
       ),
     );

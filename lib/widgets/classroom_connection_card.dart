@@ -357,6 +357,7 @@ class _ClassroomConnectionCardState extends State<ClassroomConnectionCard> {
             ),
             const SizedBox(height: 8),
             DropdownButtonFormField<int>(
+              isExpanded: true,
               initialValue: link.courseId,
               decoration: const InputDecoration(
                 labelText: 'Link to UniYaar course',
