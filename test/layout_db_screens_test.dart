@@ -14,6 +14,8 @@ import 'package:uniyaar/db/app_database.dart';
 import 'package:uniyaar/models/bus_departure.dart';
 import 'package:uniyaar/models/bus_route.dart';
 import 'package:uniyaar/models/class_slot.dart';
+import 'package:uniyaar/models/classroom_item.dart';
+import 'package:uniyaar/models/classroom_link.dart';
 import 'package:uniyaar/models/course.dart';
 import 'package:uniyaar/models/day_off.dart';
 import 'package:uniyaar/models/task.dart';
@@ -82,6 +84,8 @@ void main() {
     ),
     'Course detail · Tasks': () =>
         CourseDetailScreen(course: savedCourse, initialTab: 3),
+    'Course detail · Classroom': () =>
+        CourseDetailScreen(course: savedCourse, initialTab: 4),
   };
 
   for (final double textScale in [1.0, 2.0]) {
@@ -170,6 +174,7 @@ const Map<String, String> _expectedText = {
   'Course detail · Attendance': 'Attend',
   'Course detail · Marks': 'Sessional',
   'Course detail · Tasks': 'Assignment 3',
+  'Course detail · Classroom': 'Missing',
 };
 
 /// Saves a course with a long name, two classes, a task, a day off and a
@@ -200,6 +205,36 @@ Future<void> _seedDatabase() async {
     ),
   );
   savedCourse = (await courseRepo.getCourse(courseId))!;
+
+  // A ticked Classroom class from a long university account, linked to the
+  // course, with long coursework that is past due and not turned in.
+  const String account = 'muhammad.abdulrehman.bscs4279@student.iiu.edu.pk';
+  await SettingsRepo().saveSettings({
+    SettingsKeys.classroomConnected: '1',
+    SettingsKeys.classroomAccounts: account,
+  });
+  final ClassroomRepo classroomRepo = ClassroomRepo();
+  await classroomRepo.refreshCourses(const [
+    ClassroomLink(
+      classroomCourseId: 'pdc-class',
+      classroomName: 'CS363 Parallel and Distributed Computing Fall 2026 BSCS',
+      accountEmail: account,
+    ),
+  ]);
+  await classroomRepo.saveCourseChoices(account, {'pdc-class': courseId});
+  await classroomRepo.saveItems('pdc-class', 'work', [
+    ClassroomItem(
+      id: 'work-1',
+      classroomCourseId: 'pdc-class',
+      kind: 'work',
+      title:
+          'Assignment 2: Implement parallel merge sort with OpenMP and '
+          'compare the speedup on four, eight and sixteen threads',
+      dueAt: DateTime(2026, 10, 1, 23, 59).toIso8601String(),
+      attachments: 'Assignment 2 instructions and marking rubric.pdf|https://drive.google.com/a',
+      link: 'https://classroom.google.com/c/work-1',
+    ),
+  ]);
 
   final TimetableEditorRepo timetableRepo = TimetableEditorRepo();
   for (int weekday = 1; weekday <= 5; weekday++) {

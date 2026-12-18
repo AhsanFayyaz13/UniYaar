@@ -11,6 +11,7 @@ import '../models/course.dart';
 import '../repositories/classroom_repo.dart';
 import '../repositories/course_repo.dart';
 import '../repositories/settings_repo.dart';
+import '../screens/classroom/classroom_class_screen.dart';
 import '../screens/classroom/classroom_course_picker_screen.dart';
 import '../services/classroom_service.dart';
 import '../services/classroom_sync_coordinator.dart';
@@ -335,6 +336,14 @@ class _ClassroomConnectionCardState extends State<ClassroomConnectionCard> {
               leading: const Icon(Icons.class_outlined),
               title: Text(link.classroomName),
               subtitle: Text(_linkLabel(link)),
+              trailing: const Icon(Icons.chevron_right),
+              // Coursework status, materials and announcements.
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (BuildContext context) =>
+                      ClassroomClassScreen(link: link),
+                ),
+              ),
             ),
           Wrap(
             spacing: 8,

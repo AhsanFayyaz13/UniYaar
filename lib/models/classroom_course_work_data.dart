@@ -1,5 +1,7 @@
 // Read-only coursework fields used by the Classroom mapper.
 
+import 'classroom_post_data.dart';
+
 class ClassroomCourseWorkData {
   final String? id;
   final String? title;
@@ -13,6 +15,7 @@ class ClassroomCourseWorkData {
   final String? description;
   final String? creationTime; // UTC, RFC 3339 (e.g. 2026-12-01T05:00:00Z)
   final double? maxPoints;
+  final List<ClassroomAttachmentData> attachments;
 
   const ClassroomCourseWorkData({
     required this.id,
@@ -27,5 +30,6 @@ class ClassroomCourseWorkData {
     this.description,
     this.creationTime,
     this.maxPoints,
+    this.attachments = const [],
   });
 }

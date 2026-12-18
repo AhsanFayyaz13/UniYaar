@@ -13,11 +13,13 @@ import 'package:googleapis/classroom/v1.dart' as classroom_api;
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart';
 
+import '../logic/classroom_items.dart';
 import '../logic/classroom_mapper.dart';
 import '../models/classroom_course_data.dart';
 import '../models/classroom_course_work_data.dart';
 import '../models/classroom_item.dart';
 import '../models/classroom_link.dart';
+import '../models/classroom_post_data.dart';
 import '../models/classroom_submission_data.dart';
 import '../models/task.dart';
 
@@ -122,6 +124,11 @@ class ClassroomSyncResult {
   /// The coursework of each synced class, keyed by Classroom class id.
   final Map<String, List<ClassroomItem>> workItems;
 
+  /// Materials and announcements of each class whose posts could be read.
+  /// A class missing here keeps what was saved before.
+  final Map<String, List<ClassroomItem>> materialItems;
+  final Map<String, List<ClassroomItem>> announcementItems;
+
   const ClassroomSyncResult({
     required this.email,
     required this.courses,
@@ -130,6 +137,8 @@ class ClassroomSyncResult {
     required this.submissionStates,
     required this.linkedCourseIds,
     this.workItems = const {},
+    this.materialItems = const {},
+    this.announcementItems = const {},
   });
 }
 
@@ -318,6 +327,8 @@ class ClassroomService {
     final Map<String, String> submissionStates = {};
     final Set<int> linkedCourseIds = {};
     final Map<String, List<ClassroomItem>> workItems = {};
+    final Map<String, List<ClassroomItem>> materialItems = {};
+    final Map<String, List<ClassroomItem>> announcementItems = {};
 
     for (final ClassroomLink link in links) {
       if (link.ignored || !activeCourseIds.contains(link.classroomCourseId)) {
@@ -365,6 +376,27 @@ class ClassroomService {
         courseWork: workData,
         submissions: submissionData,
       );
+
+      // Materials and announcements are extras for the Classroom tab: if
+      // Google refuses them (e.g. the teacher turned the stream off), the
+      // tasks above still sync and the saved copies are kept.
+      try {
+        materialItems[link.classroomCourseId] = mapClassroomPosts(
+          classroomCourseId: link.classroomCourseId,
+          kind: 'material',
+          posts: await _loadMaterials(classroom, link.classroomCourseId),
+        );
+        announcementItems[link.classroomCourseId] = mapClassroomPosts(
+          classroomCourseId: link.classroomCourseId,
+          kind: 'announcement',
+          posts: await _loadAnnouncements(classroom, link.classroomCourseId),
+        );
+      } on classroom_api.DetailedApiRequestError catch (error) {
+        if (error.status == 401) {
+          rethrow;
+        }
+        debugPrint('Skipped Classroom materials: $error');
+      }
     }
 
     return ClassroomSyncResult(
@@ -375,7 +407,107 @@ class ClassroomService {
       submissionStates: submissionStates,
       linkedCourseIds: linkedCourseIds,
       workItems: workItems,
+      materialItems: materialItems,
+      announcementItems: announcementItems,
     );
+  }
+
+  Future<List<ClassroomPostData>> _loadMaterials(
+    classroom_api.ClassroomApi classroom,
+    String courseId,
+  ) async {
+    final List<ClassroomPostData> posts = [];
+    String? pageToken;
+    do {
+      final classroom_api.ListCourseWorkMaterialResponse response =
+          await classroom.courses.courseWorkMaterials.list(
+            courseId,
+            pageToken: pageToken,
+          );
+      for (final classroom_api.CourseWorkMaterial material
+          in response.courseWorkMaterial ??
+              <classroom_api.CourseWorkMaterial>[]) {
+        posts.add(
+          ClassroomPostData(
+            id: material.id,
+            title: material.title,
+            text: material.description,
+            creationTime: material.creationTime,
+            alternateLink: material.alternateLink,
+            attachments: _toAttachments(material.materials),
+          ),
+        );
+      }
+      pageToken = response.nextPageToken;
+    } while (pageToken != null && pageToken.isNotEmpty);
+    return posts;
+  }
+
+  Future<List<ClassroomPostData>> _loadAnnouncements(
+    classroom_api.ClassroomApi classroom,
+    String courseId,
+  ) async {
+    final List<ClassroomPostData> posts = [];
+    String? pageToken;
+    do {
+      final classroom_api.ListAnnouncementsResponse response = await classroom
+          .courses
+          .announcements
+          .list(courseId, pageToken: pageToken);
+      for (final classroom_api.Announcement announcement
+          in response.announcements ?? <classroom_api.Announcement>[]) {
+        posts.add(
+          ClassroomPostData(
+            id: announcement.id,
+            text: announcement.text,
+            creationTime: announcement.creationTime,
+            alternateLink: announcement.alternateLink,
+            attachments: _toAttachments(announcement.materials),
+          ),
+        );
+      }
+      pageToken = response.nextPageToken;
+    } while (pageToken != null && pageToken.isNotEmpty);
+    return posts;
+  }
+
+  /// Drive files, YouTube videos, links and forms, as title + link.
+  /// Files open in Classroom or Drive; nothing is downloaded.
+  List<ClassroomAttachmentData> _toAttachments(
+    List<classroom_api.Material>? materials,
+  ) {
+    final List<ClassroomAttachmentData> attachments = [];
+    for (final classroom_api.Material material
+        in materials ?? <classroom_api.Material>[]) {
+      final classroom_api.DriveFile? file = material.driveFile?.driveFile;
+      if (file != null) {
+        attachments.add(
+          ClassroomAttachmentData(title: file.title, url: file.alternateLink),
+        );
+      } else if (material.youtubeVideo != null) {
+        attachments.add(
+          ClassroomAttachmentData(
+            title: material.youtubeVideo!.title,
+            url: material.youtubeVideo!.alternateLink,
+          ),
+        );
+      } else if (material.link != null) {
+        attachments.add(
+          ClassroomAttachmentData(
+            title: material.link!.title,
+            url: material.link!.url,
+          ),
+        );
+      } else if (material.form != null) {
+        attachments.add(
+          ClassroomAttachmentData(
+            title: material.form!.title,
+            url: material.form!.formUrl,
+          ),
+        );
+      }
+    }
+    return attachments;
   }
 
   Future<List<classroom_api.Course>> _loadCourses(
@@ -449,6 +581,7 @@ class ClassroomService {
       description: work.description,
       creationTime: work.creationTime,
       maxPoints: work.maxPoints,
+      attachments: _toAttachments(work.materials),
     );
   }
 

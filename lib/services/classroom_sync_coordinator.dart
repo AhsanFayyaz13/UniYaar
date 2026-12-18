@@ -307,6 +307,14 @@ class ClassroomSyncCoordinator {
           in result.workItems.entries) {
         await _classroomRepo.saveItems(entry.key, 'work', entry.value);
       }
+      for (final MapEntry<String, List<ClassroomItem>> entry
+          in result.materialItems.entries) {
+        await _classroomRepo.saveItems(entry.key, 'material', entry.value);
+      }
+      for (final MapEntry<String, List<ClassroomItem>> entry
+          in result.announcementItems.entries) {
+        await _classroomRepo.saveItems(entry.key, 'announcement', entry.value);
+      }
     }
     await _settingsRepo.setString(SettingsKeys.classroomConnected, '1');
     await _rescheduleReminders(syncedAt);

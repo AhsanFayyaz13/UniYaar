@@ -9,6 +9,7 @@ import '../models/classroom_submission_data.dart';
 import '../models/course.dart';
 import '../models/task.dart';
 import '../utils/constants.dart';
+import 'classroom_items.dart';
 
 /// Maps course summaries to local rows for the account [accountEmail].
 /// New classes start unticked (ignored), so only the classes the student
@@ -142,6 +143,7 @@ List<ClassroomItem> mapClassroomWorkItems({
         grade: submission?.assignedGrade,
         maxPoints: work.maxPoints,
         link: work.alternateLink,
+        attachments: encodeAttachments(work.attachments),
       ),
     );
   }

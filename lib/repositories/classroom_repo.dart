@@ -155,6 +155,18 @@ class ClassroomRepo {
     return rows.map(ClassroomLink.fromMap).toList();
   }
 
+  /// The ticked classes linked to one app course (for its Classroom tab).
+  Future<List<ClassroomLink>> getLinksForCourse(int courseId) async {
+    final Database db = await _openDb();
+    final List<Map<String, Object?>> rows = await db.query(
+      'classroom_links',
+      where: 'ignored = ? AND course_id = ?',
+      whereArgs: [0, courseId],
+      orderBy: 'classroom_name COLLATE NOCASE',
+    );
+    return rows.map(ClassroomLink.fromMap).toList();
+  }
+
   /// The saved ids of one kind of item in a class (e.g. all its coursework).
   Future<Set<String>> getItemIds(String classroomCourseId, String kind) async {
     final Database db = await _openDb();

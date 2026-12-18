@@ -1,5 +1,5 @@
 // Course detail (SPEC §4 screen 4): tabs Classes · Attendance · Marks · Tasks
-// (US-3, US-9, US-13, US-15), plus Edit and Archive.
+// · Classroom (US-3, US-9, US-13, US-15, SPEC §6.9 v2), plus Edit and Archive.
 
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,6 +12,7 @@ import '../../repositories/timetable_editor_repo.dart';
 import '../../services/notification_service.dart';
 import '../grades/marks_tab.dart';
 import 'course_attendance_tab.dart';
+import 'course_classroom_tab.dart';
 import 'course_form_screen.dart';
 import 'course_tasks_tab.dart';
 import 'slot_form_sheet.dart';
@@ -21,7 +22,8 @@ import '../../widgets/source_badge.dart';
 class CourseDetailScreen extends StatefulWidget {
   final Course course;
 
-  /// The tab to open first: 0 Classes, 1 Attendance, 2 Marks, 3 Tasks.
+  /// The tab to open first: 0 Classes, 1 Attendance, 2 Marks, 3 Tasks,
+  /// 4 Classroom.
   /// Grades opens the Marks tab, where What do I need? is.
   final int initialTab;
 
@@ -50,7 +52,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
     super.initState();
     _course = widget.course;
     _tabController = TabController(
-      length: 4,
+      length: 5,
       vsync: this,
       initialIndex: widget.initialTab,
     );
@@ -227,6 +229,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
             Tab(text: 'Attendance'),
             Tab(text: 'Marks'),
             Tab(text: 'Tasks'),
+            Tab(text: 'Classroom'),
           ],
         ),
       ),
@@ -237,6 +240,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
           CourseAttendanceTab(courseId: _course.id!),
           MarksTab(courseId: _course.id!, courseName: _course.displayName),
           CourseTasksTab(courseId: _course.id!),
+          CourseClassroomTab(courseId: _course.id!),
         ],
       ),
       floatingActionButton: _tabController.index == 0
