@@ -10,12 +10,13 @@ import '../../models/course.dart';
 import '../../repositories/course_repo.dart';
 import '../../repositories/timetable_editor_repo.dart';
 import '../../services/notification_service.dart';
-import '../../utils/constants.dart';
 import '../grades/marks_tab.dart';
 import 'course_attendance_tab.dart';
 import 'course_form_screen.dart';
 import 'course_tasks_tab.dart';
 import 'slot_form_sheet.dart';
+import '../../widgets/error_state.dart';
+import '../../widgets/source_badge.dart';
 
 class CourseDetailScreen extends StatefulWidget {
   final Course course;
@@ -218,6 +219,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
         ],
         bottom: TabBar(
           controller: _tabController,
+          // Scrollable, so the labels are never cut off with large text.
+          isScrollable: true,
+          tabAlignment: TabAlignment.start,
           tabs: const [
             Tab(text: 'Classes'),
             Tab(text: 'Attendance'),
@@ -236,10 +240,15 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
         ],
       ),
       floatingActionButton: _tabController.index == 0
-          ? FloatingActionButton.extended(
-              onPressed: _addSlot,
-              icon: const Icon(Icons.add),
-              label: const Text('Add class time'),
+          ? // The button grows at most 1.3× with large text, so it stays
+            // narrower than the screen.
+            MediaQuery.withClampedTextScaling(
+              maxScaleFactor: 1.3,
+              child: FloatingActionButton.extended(
+                onPressed: _addSlot,
+                icon: const Icon(Icons.add),
+                label: const Text('Add class time'),
+              ),
             )
           : null,
     );
@@ -300,53 +309,38 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
   Widget _buildSlotCard(ClassSlot slot) {
     final String room = slot.room == null ? '' : ' · ${slot.room}';
     final String teacher = slot.teacher == null ? '' : ' · ${slot.teacher}';
+    final SourceBadge? badge = SourceBadge.forSource(slot.source);
     return Card(
       child: ListTile(
         leading: Icon(
           slot.kind == 'lab' ? Icons.science_outlined : Icons.schedule,
         ),
         title: Text('${_weekdayName(slot.weekday)} · ${slot.kind}'),
-        subtitle: Text('${slot.startTime}–${slot.endTime}$room$teacher'),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              slot.source == sourceImport ? 'imported' : 'manual',
-              style: Theme.of(context).textTheme.labelSmall,
-            ),
-            IconButton(
-              tooltip: 'Edit class time',
-              onPressed: () => _editSlot(slot),
-              icon: const Icon(Icons.edit_outlined),
-            ),
+            Text('${slot.startTime}–${slot.endTime}$room$teacher'),
+            if (badge != null) ...[const SizedBox(height: 6), badge],
           ],
+        ),
+        trailing: IconButton(
+          tooltip: 'Edit class time',
+          onPressed: () => _editSlot(slot),
+          icon: const Icon(Icons.edit_outlined),
         ),
       ),
     );
   }
 
   Widget _buildError(Object error) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('Class times could not be loaded.'),
-            const SizedBox(height: 8),
-            Text('$error', textAlign: TextAlign.center),
-            const SizedBox(height: 16),
-            FilledButton(
-              onPressed: () {
-                setState(() {
-                  _slotsFuture = _loadSlots();
-                });
-              },
-              child: const Text('Try again'),
-            ),
-          ],
-        ),
-      ),
+    debugPrint('Class times could not be loaded: $error');
+    return ErrorState(
+      title: 'Class times could not be loaded.',
+      onRetry: () {
+        setState(() {
+          _slotsFuture = _loadSlots();
+        });
+      },
     );
   }
 

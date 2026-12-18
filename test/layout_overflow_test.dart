@@ -4,7 +4,6 @@
 // with long course, teacher and task names. Any RenderFlex overflow (the
 // yellow-and-black stripes) fails the test.
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -47,7 +46,8 @@ import 'package:uniyaar/services/classroom_service.dart';
 import 'package:uniyaar/services/classroom_sync_coordinator.dart';
 import 'package:uniyaar/services/notification_service.dart';
 import 'package:uniyaar/utils/constants.dart';
-import 'package:uniyaar/utils/theme.dart';
+
+import 'helpers/layout_check.dart';
 
 // Long names, so wrapping and ellipsis are really tested.
 const Course longCourse = Course(
@@ -136,13 +136,13 @@ void main() {
     testWidgets('${screen.key} fits at 200% text on a 320 dp phone', (
       WidgetTester tester,
     ) async {
-      await _withOverflowCheck(tester, 2.0, () async {
-        _currentScreen = screen.key;
+      await withOverflowCheck(tester, 2.0, () async {
+        currentScreen = screen.key;
         await tester.pumpWidget(
-          _withProviders(_app(2.0, Brightness.light, screen.value)),
+          _withProviders(testApp(2.0, Brightness.light, screen.value)),
         );
         await tester.pumpAndSettle();
-        await _scrollThrough(tester);
+        await scrollThrough(tester);
       });
     });
   }
@@ -150,12 +150,12 @@ void main() {
   testWidgets('Setup wizard fits at 200% text on a 320 dp phone', (
     WidgetTester tester,
   ) async {
-    await _withOverflowCheck(tester, 2.0, () async {
-      _currentScreen = 'Setup wizard';
+    await withOverflowCheck(tester, 2.0, () async {
+      currentScreen = 'Setup wizard';
       final _FakeSettingsRepo settingsRepo = _FakeSettingsRepo();
       await tester.pumpWidget(
         _withProviders(
-          _app(
+          testApp(
             2.0,
             Brightness.light,
             Builder(
@@ -169,17 +169,17 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await _scrollThrough(tester);
+      await scrollThrough(tester);
     });
   });
 
   testWidgets('What do I need? fits at 200% text on a 320 dp phone', (
     WidgetTester tester,
   ) async {
-    await _withOverflowCheck(tester, 2.0, () async {
-      _currentScreen = 'What do I need?';
+    await withOverflowCheck(tester, 2.0, () async {
+      currentScreen = 'What do I need?';
       await tester.pumpWidget(
-        _app(
+        testApp(
           2.0,
           Brightness.light,
           const WhatDoINeedScreen(
@@ -191,13 +191,10 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await _scrollThrough(tester);
+      await scrollThrough(tester);
     });
   });
 }
-
-/// The screen being checked, so a failure says where the overflow was.
-String _currentScreen = '';
 
 /// Opens each tab (and the Done tab on Tasks) and scrolls to the bottom.
 Future<void> _checkAllTabs(
@@ -205,88 +202,27 @@ Future<void> _checkAllTabs(
   double textScale,
   Brightness brightness,
 ) async {
-  await _withOverflowCheck(tester, textScale, () async {
+  await withOverflowCheck(tester, textScale, () async {
     await tester.pumpWidget(
-      _withProviders(_app(textScale, brightness, const HomeShell())),
+      _withProviders(testApp(textScale, brightness, const HomeShell())),
     );
-    _currentScreen = 'Today';
+    currentScreen = 'Today';
     await tester.pumpAndSettle();
-    await _scrollThrough(tester);
+    await scrollThrough(tester);
 
     for (final String tab in ['Courses', 'Tasks', 'Grades', 'More']) {
-      _currentScreen = tab;
+      currentScreen = tab;
       await tester.tap(find.widgetWithText(NavigationDestination, tab));
       await tester.pumpAndSettle();
-      await _scrollThrough(tester);
+      await scrollThrough(tester);
       if (tab == 'Tasks') {
-        _currentScreen = 'Tasks · Done';
+        currentScreen = 'Tasks · Done';
         await tester.tap(find.widgetWithText(Tab, 'Done'));
         await tester.pumpAndSettle();
-        await _scrollThrough(tester);
+        await scrollThrough(tester);
       }
     }
   });
-}
-
-/// Runs [body] on a 320 × 640 dp screen and fails if anything overflowed.
-Future<void> _withOverflowCheck(
-  WidgetTester tester,
-  double textScale,
-  Future<void> Function() body,
-) async {
-  tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = const Size(320, 640);
-  addTearDown(tester.view.reset);
-
-  final List<String> overflows = [];
-  final FlutterExceptionHandler? previous = FlutterError.onError;
-  FlutterError.onError = (FlutterErrorDetails details) {
-    final String message = details.exceptionAsString();
-    if (message.contains('overflowed') || message.contains('consumes')) {
-      // Say which screen and widget overflowed, to make fixing it quick.
-      overflows.add(
-        '[$_currentScreen] '
-        '$message\n${details.informationCollector?.call().join('\n')}',
-      );
-    } else {
-      previous?.call(details);
-    }
-  };
-  try {
-    await body();
-  } finally {
-    FlutterError.onError = previous;
-  }
-  expect(overflows, isEmpty, reason: overflows.join('\n\n'));
-}
-
-/// Drags the main vertical list up a few times so every card gets built.
-Future<void> _scrollThrough(WidgetTester tester) async {
-  for (int step = 0; step < 12; step++) {
-    final Finder lists = find.byWidgetPredicate(
-      (Widget widget) =>
-          widget is Scrollable && widget.axisDirection == AxisDirection.down,
-    );
-    if (lists.hitTestable().evaluate().isEmpty) {
-      return;
-    }
-    await tester.drag(lists.hitTestable().first, const Offset(0, -250));
-    await tester.pumpAndSettle();
-  }
-}
-
-Widget _app(double textScale, Brightness brightness, Widget home) {
-  return MaterialApp(
-    theme: buildAppTheme(),
-    darkTheme: buildDarkAppTheme(),
-    themeMode: brightness == Brightness.dark ? ThemeMode.dark : ThemeMode.light,
-    builder: (BuildContext context, Widget? child) => MediaQuery(
-      data: MediaQuery.of(context)
-          .copyWith(textScaler: TextScaler.linear(textScale)),
-      child: child!,
-    ),
-    home: home,
-  );
 }
 
 Widget _withProviders(Widget child) {

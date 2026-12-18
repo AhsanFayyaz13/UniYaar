@@ -235,11 +235,16 @@ class _BusScreenState extends State<BusScreen> {
           );
         },
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openForm(),
-        icon: const Icon(Icons.add),
-        label: const Text('Add route'),
-      ),
+      floatingActionButton: // The button grows at most 1.3× with large text, so it stays
+          // narrower than the screen.
+          MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 1.3,
+            child: FloatingActionButton.extended(
+              onPressed: () => _openForm(),
+              icon: const Icon(Icons.add),
+              label: const Text('Add route'),
+            ),
+          ),
     );
   }
 
