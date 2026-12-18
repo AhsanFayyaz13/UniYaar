@@ -816,14 +816,13 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      cancelled ? 'Cancelled' : status.label,
-                      textAlign: TextAlign.end,
-                      style: TextStyle(
-                        color: statusColor,
-                        fontWeight: FontWeight.w600,
-                      ),
+                  // Not flexible: the label is one short word, so the course
+                  // name gets all the remaining width.
+                  Text(
+                    cancelled ? 'Cancelled' : status.label,
+                    style: TextStyle(
+                      color: statusColor,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ],

@@ -408,7 +408,7 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
         children: [
           Text(
             isTimetable ? 'Import your class timetable' : 'Import exam dates',
-            style: Theme.of(context).textTheme.titleLarge,
+            style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(height: 12),
           Card(
@@ -437,7 +437,7 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
       children: [
         Text(
           'What would you like to import?',
-          style: Theme.of(context).textTheme.titleLarge,
+          style: Theme.of(context).textTheme.titleMedium,
         ),
         const SizedBox(height: 12),
         Card(
@@ -742,18 +742,21 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
                 });
               },
             ),
+            const SizedBox(height: 12),
             TextFormField(
               key: ValueKey<String>('name:$code'),
               initialValue: _courseNames[code] ?? suggestion.name,
               decoration: const InputDecoration(labelText: 'Course name'),
               onChanged: (String value) => _courseNames[code] = value,
             ),
+            const SizedBox(height: 12),
             TextFormField(
               key: ValueKey<String>('short:$code'),
               initialValue: _shortNames[code] ?? suggestion.shortName,
               decoration: const InputDecoration(labelText: 'Short name'),
               onChanged: (String value) => _shortNames[code] = value,
             ),
+            const SizedBox(height: 12),
             TextFormField(
               key: ValueKey<String>('credits:$code'),
               initialValue: (_creditHours[code] ?? suggestion.creditHours)
@@ -894,6 +897,7 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
                 });
               },
             ),
+            const SizedBox(height: 12),
             DropdownButtonFormField<int?>(
               isExpanded: true,
               initialValue:

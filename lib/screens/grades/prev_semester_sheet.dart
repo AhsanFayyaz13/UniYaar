@@ -68,7 +68,7 @@ class _PrevSemesterSheetState extends State<PrevSemesterSheet> {
               children: [
                 Text(
                   isNew ? 'Add previous semester' : 'Edit previous semester',
-                  style: Theme.of(context).textTheme.headlineSmall,
+                  style: Theme.of(context).textTheme.titleLarge,
                 ),
                 const SizedBox(height: 4),
                 const Text(
@@ -88,6 +88,7 @@ class _PrevSemesterSheetState extends State<PrevSemesterSheet> {
                       ? 'Enter a name.'
                       : null,
                 ),
+                const SizedBox(height: 12),
                 TextFormField(
                   key: const Key('prevGpa'),
                   controller: _gpaController,
@@ -104,6 +105,7 @@ class _PrevSemesterSheetState extends State<PrevSemesterSheet> {
                     return null;
                   },
                 ),
+                const SizedBox(height: 12),
                 TextFormField(
                   key: const Key('prevCredits'),
                   controller: _creditsController,

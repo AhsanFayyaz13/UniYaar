@@ -18,6 +18,15 @@ class DaysOffScreen extends StatefulWidget {
 }
 
 class _DaysOffScreenState extends State<DaysOffScreen> {
+  /// Shows "2026-12-25" as "Fri, 25 Dec 2026".
+  String _formatDate(String isoDate) {
+    final DateTime? date = DateTime.tryParse(isoDate);
+    if (date == null) {
+      return isoDate;
+    }
+    return DateFormat('EEE, d MMM yyyy').format(date);
+  }
+
   TimetableEditorRepo? _timetableRepo;
   Future<List<DayOff>>? _daysOffFuture;
 
@@ -143,14 +152,15 @@ class _DaysOffScreenState extends State<DaysOffScreen> {
             );
           }
           return ListView.builder(
+            padding: const EdgeInsets.only(top: 8, bottom: 96),
             itemCount: daysOff.length,
             itemBuilder: (BuildContext context, int index) {
               final DayOff dayOff = daysOff[index];
               return Card(
-                margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
                 child: ListTile(
                   leading: const Icon(Icons.event_busy),
-                  title: Text(dayOff.date),
+                  title: Text(_formatDate(dayOff.date)),
                   subtitle: dayOff.reason == null ? null : Text(dayOff.reason!),
                   trailing: IconButton(
                     tooltip: 'Remove day off',

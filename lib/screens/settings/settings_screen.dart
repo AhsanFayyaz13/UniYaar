@@ -164,6 +164,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
         Card(
+          margin: const EdgeInsets.only(bottom: 12),
           child: ListTile(
             leading: const Icon(Icons.person_outline),
             title: const Text('About you'),
@@ -193,17 +194,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
               },
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
           OutlinedButton.icon(
             onPressed: _saving ? null : () => _pickSemesterDate(isStart: true),
             icon: const Icon(Icons.calendar_today),
-            label: Text(_dateLabel(_semesterStart, 'Choose start date')),
+            label: Text(
+              _dateLabel('Starts', _semesterStart, 'Choose start date'),
+            ),
           ),
+          const SizedBox(height: 8),
           OutlinedButton.icon(
             onPressed: _saving ? null : () => _pickSemesterDate(isStart: false),
             icon: const Icon(Icons.event),
-            label: Text(_dateLabel(_semesterEnd, 'Choose end date')),
+            label: Text(_dateLabel('Ends', _semesterEnd, 'Choose end date')),
           ),
+          const SizedBox(height: 12),
           _saveButton(label: 'Save semester', onPressed: _saveSemester),
         ]),
         _section('Attendance', [
@@ -376,7 +381,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(title, style: Theme.of(context).textTheme.titleLarge),
+            Text(title, style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
             ...children,
           ],
@@ -420,11 +425,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     });
   }
 
-  String _dateLabel(DateTime? date, String emptyLabel) {
+  /// For example "Starts Mon, 14 Sep 2026".
+  String _dateLabel(String prefix, DateTime? date, String emptyLabel) {
     if (date == null) {
       return emptyLabel;
     }
-    return DateFormat('EEE, d MMM yyyy').format(date);
+    return '$prefix ${DateFormat('EEE, d MMM yyyy').format(date)}';
   }
 
   Future<void> _saveSemester() async {

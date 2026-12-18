@@ -161,6 +161,7 @@ class _MarksTabState extends State<MarksTab> {
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
       children: [
         _buildSummaryCard(summary, data.scale),
+        const SizedBox(height: 8),
         OutlinedButton.icon(
           onPressed: data.components.isEmpty
               ? null
@@ -185,7 +186,7 @@ class _MarksTabState extends State<MarksTab> {
             Expanded(
               child: Text(
                 'Components',
-                style: Theme.of(context).textTheme.titleLarge,
+                style: Theme.of(context).textTheme.titleMedium,
               ),
             ),
             TextButton.icon(

@@ -290,7 +290,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
             const SizedBox(height: 12),
             Text(
               'Weekly class times',
-              style: Theme.of(context).textTheme.titleLarge,
+              style: Theme.of(context).textTheme.titleMedium,
             ),
             if (slots.isEmpty)
               const Card(

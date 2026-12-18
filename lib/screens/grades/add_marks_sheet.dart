@@ -85,7 +85,7 @@ class _AddMarksSheetState extends State<AddMarksSheet> {
               children: [
                 Text(
                   widget.mark == null ? 'Add marks' : 'Edit marks',
-                  style: Theme.of(context).textTheme.headlineSmall,
+                  style: Theme.of(context).textTheme.titleLarge,
                 ),
                 const SizedBox(height: 16),
                 DropdownButtonFormField<int>(
@@ -111,6 +111,7 @@ class _AddMarksSheetState extends State<AddMarksSheet> {
                           });
                         },
                 ),
+                const SizedBox(height: 12),
                 TextFormField(
                   key: const Key('markTitle'),
                   controller: _titleController,
@@ -123,6 +124,7 @@ class _AddMarksSheetState extends State<AddMarksSheet> {
                       ? 'Enter a title.'
                       : null,
                 ),
+                const SizedBox(height: 12),
                 Row(
                   children: [
                     Expanded(

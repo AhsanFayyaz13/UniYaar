@@ -56,6 +56,13 @@ ClassroomProblem classroomProblemFor(Object error) {
         error.code == GoogleSignInExceptionCode.providerConfigurationError) {
       return ClassroomProblem.notConfigured;
     }
+    // Google reports a missing Android OAuth client (wrong package name or
+    // SHA-1 in Google Cloud) as an unknown error with code 28444.
+    final String description = error.description ?? '';
+    if (description.contains('28444') ||
+        description.contains('Developer console is not set up')) {
+      return ClassroomProblem.notConfigured;
+    }
     return ClassroomProblem.other;
   }
   if (error is classroom_api.DetailedApiRequestError) {

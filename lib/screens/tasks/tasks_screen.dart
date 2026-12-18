@@ -229,7 +229,7 @@ class _TasksScreenState extends State<TasksScreen> {
       children: [
         if (_needsReconnect)
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
             child: ClassroomReconnectBanner(onReturn: _loadTasks),
           ),
         Padding(

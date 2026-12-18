@@ -53,7 +53,7 @@ class WhatDoINeedScreen extends StatelessWidget {
           _buildStatusCard(context, summary, current),
           const SizedBox(height: 12),
           if (summary.remainingWeight > 1e-9) ...[
-            Text('To get…', style: Theme.of(context).textTheme.titleLarge),
+            Text('To get…', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 4),
             Card(
               child: Column(

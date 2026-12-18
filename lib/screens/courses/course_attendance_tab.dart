@@ -132,7 +132,7 @@ class _CourseAttendanceTabState extends State<CourseAttendanceTab> {
             if (data.meter != null)
               AttendanceMeterCard(courseAttendance: data.meter!),
             const SizedBox(height: 8),
-            Text('Classes', style: Theme.of(context).textTheme.titleLarge),
+            Text('Classes', style: Theme.of(context).textTheme.titleMedium),
             if (data.records.isEmpty)
               const Card(
                 child: ListTile(

@@ -352,7 +352,7 @@ class _BusImportScreenState extends State<BusImportScreen> {
             children: [
               Text(
                 'Review departures',
-                style: Theme.of(context).textTheme.titleLarge,
+                style: Theme.of(context).textTheme.titleMedium,
               ),
               if (sheet.result.problems.isNotEmpty)
                 _buildProblems(sheet.result.problems),
@@ -365,7 +365,7 @@ class _BusImportScreenState extends State<BusImportScreen> {
               const SizedBox(height: 16),
               Text(
                 'Route settings',
-                style: Theme.of(context).textTheme.titleLarge,
+                style: Theme.of(context).textTheme.titleMedium,
               ),
               for (final MapEntry<String, _RouteImportDraft> entry
                   in _drafts.entries)
@@ -443,6 +443,7 @@ class _BusImportScreenState extends State<BusImportScreen> {
               ),
               keyboardType: TextInputType.number,
             ),
+            const SizedBox(height: 12),
             TextFormField(
               controller: draft.reminderMinutesController,
               decoration: const InputDecoration(

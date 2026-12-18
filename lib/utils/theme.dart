@@ -89,10 +89,12 @@ ThemeData _buildTheme({
     borderRadius: BorderRadius.circular(appCornerRadius),
     side: BorderSide(color: scheme.outlineVariant),
   );
-  final TextTheme baseText = ThemeData(
-    useMaterial3: true,
-    colorScheme: scheme,
-  ).textTheme;
+  // ThemeData's own text theme only has colours; Flutter adds the font sizes
+  // later. The app bar and list styles below are built from it, so merge
+  // the Material 3 sizes in first (otherwise every app bar title is 14 px).
+  final TextTheme baseText = Typography.englishLike2021.merge(
+    ThemeData(useMaterial3: true, colorScheme: scheme).textTheme,
+  );
   // Slightly bolder headings so each screen is easier to scan.
   final TextTheme textTheme = baseText.copyWith(
     headlineSmall: baseText.headlineSmall?.copyWith(
@@ -122,9 +124,15 @@ ThemeData _buildTheme({
       shape: outlined,
       margin: const EdgeInsets.symmetric(vertical: 4),
     ),
+    // Every list row uses the same title and subtitle style as the cards on
+    // Today, so all screens look alike.
     listTileTheme: ListTileThemeData(
       shape: rounded,
       iconColor: scheme.onSurfaceVariant,
+      titleTextStyle: textTheme.titleMedium?.copyWith(color: scheme.onSurface),
+      subtitleTextStyle: textTheme.bodyMedium?.copyWith(
+        color: scheme.onSurfaceVariant,
+      ),
     ),
     chipTheme: ChipThemeData(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),

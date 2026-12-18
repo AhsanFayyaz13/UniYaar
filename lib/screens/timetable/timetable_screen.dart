@@ -153,7 +153,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
       children: [
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           child: Row(
             children: [
               for (int day = DateTime.monday; day <= DateTime.sunday; day++)
@@ -182,7 +182,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
                   ),
                 )
               : ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
                   itemCount: slots.length,
                   itemBuilder: (BuildContext context, int index) {
                     final ClassSlot slot = slots[index];
