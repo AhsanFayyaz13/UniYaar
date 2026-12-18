@@ -7,6 +7,25 @@ const String appName = 'UniYaar';
 const String appTagline = 'Your uni ka yaar';
 const String defaultUniversity = 'IIUI';
 
+/// Degrees offered in the About you degree menu. The student can also type
+/// their own, so this list doesn't need to be complete.
+const List<String> suggestedDegrees = [
+  'BSCS',
+  'BSSE',
+  'BSIT',
+  'BSAI',
+  'BS Data Science',
+  'BS Cyber Security',
+  'BS Mathematics',
+  'BS Physics',
+  'BBA',
+  'MSCS',
+];
+
+/// Undergraduate programs have 8 semesters, but some (e.g. 5-year degrees or
+/// repeat semesters) go up to 10, so the semester picker shows 1 to 10.
+const int maxStudentSemester = 10;
+
 // ---------------------------------------------------------------------------
 // Settings keys (the `settings` table is key → value text, SPEC §7)
 // ---------------------------------------------------------------------------
@@ -33,6 +52,9 @@ class SettingsKeys {
   static const String studentUniversity = 'student_university';
   static const String studentProgram = 'student_program'; // e.g. BSCS F23 C
   static const String studentRegNo = 'student_reg_no';
+  static const String studentDegree = 'student_degree'; // e.g. BSCS
+  static const String studentSemester = 'student_semester'; // '1' to '10'
+  static const String studentPhoto = 'student_photo'; // file path in app storage
   static const String monthlyBudget = 'monthly_budget';
   static const String prayerEnabled = 'prayer_enabled';
   static const String prayerCity = 'prayer_city';
