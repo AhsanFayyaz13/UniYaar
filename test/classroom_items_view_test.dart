@@ -96,6 +96,36 @@ void main() {
     expect(find.text('Quiz on Monday.'), findsOneWidget);
   });
 
+  testWidgets('A returned grade on a course page offers Add to Marks', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ClassroomItemsView(
+            classroomCourseIds: const ['pdc'],
+            classroomRepo: _MemoryClassroomRepo(const [
+              ClassroomItem(
+                id: 'q2',
+                classroomCourseId: 'pdc',
+                kind: 'work',
+                title: 'Quiz 2',
+                state: 'RETURNED',
+                grade: 9,
+                maxPoints: 10,
+              ),
+            ]),
+            courseId: 7,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Quiz 2'));
+    await tester.pumpAndSettle();
+    expect(find.text('Add 9/10 to Marks'), findsOneWidget);
+  });
+
   testWidgets('Says how to sync when nothing is saved yet', (
     WidgetTester tester,
   ) async {

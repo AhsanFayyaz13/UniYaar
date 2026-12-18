@@ -3,6 +3,7 @@
 // materials and announcements into saved items (SPEC §6.9 v2).
 
 import '../models/classroom_item.dart';
+import '../models/component.dart';
 import '../models/classroom_post_data.dart';
 import 'classroom_mapper.dart';
 
@@ -168,4 +169,45 @@ String _firstLine(String text) {
     return line;
   }
   return '${line.substring(0, 79).trimRight()}…';
+}
+
+/// US-17: true when an announcement sounds like a class is cancelled.
+///
+/// Rule: it mentions cancel(led), postpone(d), "no class" / "no lecture",
+/// or says the class or lecture is off (e.g. "class is off", "off today").
+/// Example: "Today's lecture is cancelled due to rain" → true;
+/// "Office hours on Friday" → false (the word "off" alone isn't enough).
+bool mentionsCancellation(String text) {
+  final String lower = text.toLowerCase();
+  final List<RegExp> patterns = [
+    RegExp(r'\bcancel'),
+    RegExp(r'\bpostpone'),
+    RegExp(r'\bno (class|classes|lecture|lectures)\b'),
+    RegExp(r'\b(class|classes|lecture|lectures)( is| are| will be)? off\b'),
+    RegExp(r'\boff today\b'),
+  ];
+  return patterns.any((RegExp pattern) => pattern.hasMatch(lower));
+}
+
+/// US-18: the Marks component a returned Classroom grade most likely belongs
+/// to, or null when none fits.
+///
+/// Rule: quiz-type work (a question, or "quiz"/"test" in the title) goes to
+/// a component named like "Quiz"; other work to one named like "Assignment".
+/// Example: "Quiz 2" with components [Quizzes, Assignments, Mid, Final]
+/// → Quizzes.
+int? suggestedComponentId(ClassroomItem item, List<Component> components) {
+  final String title = item.title.toLowerCase();
+  final String workType = (item.workType ?? '').toUpperCase();
+  final bool quiz =
+      workType.contains('QUESTION') ||
+      title.contains('quiz') ||
+      title.contains('test');
+  final String wanted = quiz ? 'quiz' : 'assign';
+  for (final Component component in components) {
+    if (component.name.toLowerCase().contains(wanted)) {
+      return component.id;
+    }
+  }
+  return null;
 }

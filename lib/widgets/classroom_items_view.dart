@@ -6,20 +6,30 @@
 
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../logic/classroom_items.dart';
 import '../models/classroom_item.dart';
+import '../models/component.dart';
+import '../models/mark.dart';
 import '../repositories/classroom_repo.dart';
+import '../repositories/marks_repo.dart';
+import '../screens/grades/add_marks_sheet.dart';
 
 class ClassroomItemsView extends StatefulWidget {
   final List<String> classroomCourseIds;
   final ClassroomRepo classroomRepo;
 
+  /// The app course, when shown on a course page: returned grades can then
+  /// be added to its Marks (US-18).
+  final int? courseId;
+
   const ClassroomItemsView({
     super.key,
     required this.classroomCourseIds,
     required this.classroomRepo,
+    this.courseId,
   });
 
   @override
@@ -247,6 +257,64 @@ class _ClassroomItemsViewState extends State<ClassroomItemsView> {
     );
   }
 
+  bool _canAddToMarks(ClassroomItem item) {
+    return widget.courseId != null &&
+        item.state == 'RETURNED' &&
+        item.grade != null &&
+        item.maxPoints != null &&
+        item.maxPoints! > 0;
+  }
+
+  /// US-18: opens Add marks filled with the returned grade, in the component
+  /// that fits (e.g. Quizzes for "Quiz 2"). The student checks and saves.
+  Future<void> _addToMarks(ClassroomItem item) async {
+    List<Component> components = [];
+    try {
+      components = await context.read<MarksRepo>().getComponents(
+        widget.courseId!,
+      );
+    } catch (error) {
+      debugPrint('Could not load marks components: $error');
+    }
+    if (!mounted) {
+      return;
+    }
+    if (components.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Add a marks component (e.g. Quizzes) in the Marks tab first.',
+          ),
+        ),
+      );
+      return;
+    }
+    final int componentId =
+        suggestedComponentId(item, components) ?? components.first.id!;
+    final DateTime today = DateTime.now();
+    final bool? saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (BuildContext context) => AddMarksSheet(
+        components: components,
+        mark: Mark(
+          componentId: componentId,
+          title: item.title,
+          obtained: item.grade!,
+          total: item.maxPoints!,
+          date:
+              '${today.year.toString().padLeft(4, '0')}-'
+              '${today.month.toString().padLeft(2, '0')}-'
+              '${today.day.toString().padLeft(2, '0')}',
+        ),
+      ),
+    );
+    if (saved == true && mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Added to Marks.')));
+    }
+  }
+
   /// The full text, the attached files and Open in Classroom.
   Future<void> _showDetails(ClassroomItem item) async {
     final List<ClassroomAttachment> attachments = decodeAttachments(
@@ -291,6 +359,20 @@ class _ClassroomItemsViewState extends State<ClassroomItemsView> {
                       ),
                     ),
                   ),
+                if (_canAddToMarks(item)) ...[
+                  const SizedBox(height: 12),
+                  FilledButton.tonalIcon(
+                    onPressed: () {
+                      Navigator.of(context).pop();
+                      _addToMarks(item);
+                    },
+                    icon: const Icon(Icons.grade_outlined),
+                    label: Text(
+                      'Add ${formatPoints(item.grade!)}/'
+                      '${formatPoints(item.maxPoints!)} to Marks',
+                    ),
+                  ),
+                ],
                 if (item.link != null) ...[
                   const SizedBox(height: 12),
                   FilledButton.icon(

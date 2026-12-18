@@ -9,6 +9,7 @@ import 'package:uniyaar/logic/bus_schedule.dart';
 import 'package:uniyaar/logic/schedule.dart';
 import 'package:uniyaar/models/attendance_record.dart';
 import 'package:uniyaar/models/class_slot.dart';
+import 'package:uniyaar/models/classroom_item.dart';
 import 'package:uniyaar/models/course.dart';
 import 'package:uniyaar/models/grade_row.dart';
 import 'package:uniyaar/models/prev_semester.dart';
@@ -250,6 +251,87 @@ void main() {
     expect(attendanceRepo.saved?.source, 'manual');
   });
 
+  testWidgets('Today suggests marking a class cancelled from Classroom', (
+    WidgetTester tester,
+  ) async {
+    final SettingsRepo settingsRepo = SettingsRepo();
+    final _FakeTimetableRepo timetableRepo = _FakeTimetableRepo(settingsRepo);
+    final _FakeAttendanceRepo attendanceRepo = _FakeAttendanceRepo(
+      settingsRepo,
+    );
+    final _FakeBusScheduleService busScheduleService = _FakeBusScheduleService(
+      attendanceRepo: attendanceRepo,
+    );
+    const Course course = Course(
+      id: 7,
+      name: 'Mobile App Development',
+      shortName: 'MAD',
+      creditHours: 3,
+      color: 0xFF4F46E5,
+    );
+    final _FakeCourseRepo courseRepo = _FakeCourseRepo()..courses = [course];
+    final _FakeTaskRepo taskRepo = _FakeTaskRepo();
+    final DateTime now = DateTime.now();
+    final DateTime date = DateTime(now.year, now.month, now.day);
+    timetableRepo.classes = [
+      ScheduledClass(
+        course: course,
+        occurrence: ClassOccurrence(
+          slot: ClassSlot(
+            id: 12,
+            courseId: 7,
+            weekday: date.weekday,
+            startTime: '13:45',
+            endTime: '14:40',
+          ),
+          date: date,
+          startsAt: date.add(const Duration(hours: 13, minutes: 45)),
+          endsAt: date.add(const Duration(hours: 14, minutes: 40)),
+        ),
+      ),
+    ];
+    final NotificationService notificationService = _FakeNotificationService(
+      settingsRepo,
+      timetableRepo,
+      attendanceRepo,
+      busScheduleService,
+      taskRepo,
+    );
+    final ClassroomSyncCoordinator syncCoordinator =
+        _FakeClassroomSyncCoordinator(
+          settingsRepo: settingsRepo,
+          courseRepo: courseRepo,
+          taskRepo: taskRepo,
+          notificationService: notificationService,
+        );
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          Provider<SettingsRepo>.value(value: settingsRepo),
+          Provider<CourseRepo>.value(value: courseRepo),
+          Provider<MarksRepo>.value(value: _EmptyMarksRepo()),
+          Provider<TaskRepo>.value(value: taskRepo),
+          Provider<ClassroomSyncCoordinator>.value(value: syncCoordinator),
+          Provider<ClassroomRepo>.value(value: _AnnouncementsRepo()),
+          Provider<TimetableEditorRepo>.value(value: TimetableEditorRepo()),
+          Provider<TimetableRepo>.value(value: timetableRepo),
+          Provider<AttendanceRepo>.value(value: attendanceRepo),
+          Provider<BusScheduleService>.value(value: busScheduleService),
+          Provider<NotificationService>.value(value: notificationService),
+        ],
+        child: MaterialApp(theme: buildAppTheme(), home: const HomeShell()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text("Mark today's MAD class as cancelled?"), findsOneWidget);
+    expect(find.text('Classroom: No class today, sorry.'), findsOneWidget);
+    await tester.tap(find.text('Mark cancelled'));
+    await tester.pumpAndSettle();
+    expect(attendanceRepo.saved?.status, 'cancelled');
+  });
+
   testWidgets('Today keeps local tasks visible when Classroom sync fails', (
     WidgetTester tester,
   ) async {
@@ -483,4 +565,22 @@ class _FakeAttendanceRepo extends AttendanceRepo {
       source: source,
     );
   }
+}
+
+/// Today's Classroom announcements: MAD (course 7) says there's no class.
+class _AnnouncementsRepo extends ClassroomRepo {
+  @override
+  Future<Map<int, List<ClassroomItem>>> getAnnouncementsOn(
+    DateTime day,
+  ) async => {
+    7: [
+      const ClassroomItem(
+        id: 'a1',
+        classroomCourseId: 'mad',
+        kind: 'announcement',
+        title: 'No class today, sorry.',
+        description: 'No class today, sorry.',
+      ),
+    ],
+  };
 }

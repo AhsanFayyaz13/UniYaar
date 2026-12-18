@@ -11,16 +11,19 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../logic/attendance.dart';
+import '../../logic/classroom_items.dart';
 import '../../logic/bus_schedule.dart';
 import '../../logic/exams.dart';
 import '../../logic/semester.dart';
 import '../../logic/time_labels.dart';
 import '../../models/attendance_record.dart';
+import '../../models/classroom_item.dart';
 import '../../models/component.dart';
 import '../../models/course.dart';
 import '../../models/mark.dart';
 import '../../models/task.dart';
 import '../../repositories/attendance_repo.dart';
+import '../../repositories/classroom_repo.dart';
 import '../../repositories/course_repo.dart';
 import '../../repositories/marks_repo.dart';
 import '../../repositories/settings_repo.dart';
@@ -64,6 +67,12 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
   bool _classroomSyncInProgress = false;
   Object? _classroomSyncError;
 
+  /// Optional: only the cancelled-class suggestions use it.
+  ClassroomRepo? _classroomRepo;
+
+  /// "Mark today's class as cancelled?" cards closed with Not now.
+  final Set<String> _dismissedCancelHints = {};
+
   @override
   void initState() {
     super.initState();
@@ -78,6 +87,11 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
       _attendanceRepo = Provider.of<AttendanceRepo>(context, listen: false);
       _courseRepo = Provider.of<CourseRepo>(context, listen: false);
       _taskRepo = Provider.of<TaskRepo>(context, listen: false);
+      try {
+        _classroomRepo = Provider.of<ClassroomRepo>(context, listen: false);
+      } on ProviderNotFoundException {
+        _classroomRepo = null;
+      }
       _settingsRepo = Provider.of<SettingsRepo>(context, listen: false);
       _marksRepo = Provider.of<MarksRepo>(context, listen: false);
       _busScheduleService = Provider.of<BusScheduleService>(
@@ -136,7 +150,9 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
         if (course.id != null) course.id!: course.displayName,
     };
     final _TodayExtras extras = await _loadExtras(now, schedule.semesterStart);
+    final List<_CancelHint> cancelHints = await _loadCancelHints(now, schedule);
     return _TodaySummary(
+      cancelHints: cancelHints,
       now: now,
       schedule: schedule,
       meters: meters,
@@ -146,6 +162,48 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
       courseNames: courseNames,
       extras: extras,
     );
+  }
+
+  /// US-17: today's classes not marked yet whose Classroom class posted an
+  /// announcement today that sounds like a cancellation. Optional, so any
+  /// failure just shows no suggestions.
+  Future<List<_CancelHint>> _loadCancelHints(
+    DateTime now,
+    DaySchedule schedule,
+  ) async {
+    final ClassroomRepo? repo = _classroomRepo;
+    if (repo == null) {
+      return [];
+    }
+    try {
+      final Map<int, List<ClassroomItem>> posts = await repo.getAnnouncementsOn(
+        now,
+      );
+      final List<_CancelHint> hints = [];
+      for (final ScheduledClass scheduledClass in schedule.classes) {
+        final int? courseId = scheduledClass.course.id;
+        if (scheduledClass.attendance != null ||
+            courseId == null ||
+            _dismissedCancelHints.contains(_cancelHintKey(scheduledClass))) {
+          continue;
+        }
+        for (final ClassroomItem post in posts[courseId] ?? <ClassroomItem>[]) {
+          if (mentionsCancellation(post.description ?? post.title)) {
+            hints.add(_CancelHint(scheduledClass, post));
+            break;
+          }
+        }
+      }
+      return hints;
+    } catch (error) {
+      debugPrint('Could not check announcements for cancelled classes: $error');
+      return [];
+    }
+  }
+
+  String _cancelHintKey(ScheduledClass scheduledClass) {
+    return '${scheduledClass.occurrence.slot.id}-'
+        '${scheduledClass.occurrence.date.toIso8601String()}';
   }
 
   /// Loads the greeting, Classroom status, exam countdown and "Add your marks"
@@ -410,6 +468,8 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
             ),
           ),
         ],
+        for (final _CancelHint hint in summary.cancelHints)
+          _buildCancelHintCard(context, hint),
         for (final _MarksPrompt prompt in extras.marksPrompts)
           _buildMarksPromptCard(context, prompt, summary.courseNames),
         const SizedBox(height: 12),
@@ -611,6 +671,66 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
   }
 
   /// SPEC §12 "Add your marks card", word for word.
+  /// "Mark today's MAD class as cancelled?" with the announcement under it.
+  Widget _buildCancelHintCard(BuildContext context, _CancelHint hint) {
+    final ColorScheme colors = Theme.of(context).colorScheme;
+    return Card(
+      color: colors.tertiaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.event_busy, color: colors.onTertiaryContainer),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        "Mark today's ${hint.scheduledClass.displayName} "
+                        'class as cancelled?',
+                        style: TextStyle(color: colors.onTertiaryContainer),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Classroom: ${hint.post.title}',
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: colors.onTertiaryContainer),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            Wrap(
+              alignment: WrapAlignment.end,
+              children: [
+                TextButton(
+                  onPressed: () {
+                    _dismissedCancelHints.add(
+                      _cancelHintKey(hint.scheduledClass),
+                    );
+                    _refresh();
+                  },
+                  child: const Text('Not now'),
+                ),
+                TextButton(
+                  onPressed: () =>
+                      _markAttendance(hint.scheduledClass, 'cancelled'),
+                  child: const Text('Mark cancelled'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildMarksPromptCard(
     BuildContext context,
     _MarksPrompt prompt,
@@ -1025,8 +1145,17 @@ class _TodayExtras {
   });
 }
 
+/// A class that a Classroom announcement says is cancelled (US-17).
+class _CancelHint {
+  final ScheduledClass scheduledClass;
+  final ClassroomItem post;
+
+  const _CancelHint(this.scheduledClass, this.post);
+}
+
 class _TodaySummary {
   final _TodayExtras extras;
+  final List<_CancelHint> cancelHints;
   final DateTime now;
   final DaySchedule schedule;
   final List<CourseAttendance> meters;
@@ -1046,5 +1175,6 @@ class _TodaySummary {
     this.nextDue,
     required this.courseNames,
     this.extras = const _TodayExtras(),
+    this.cancelHints = const [],
   });
 }

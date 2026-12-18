@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:uniyaar/logic/classroom_items.dart';
 import 'package:uniyaar/models/classroom_item.dart';
+import 'package:uniyaar/models/component.dart';
 import 'package:uniyaar/models/classroom_post_data.dart';
 
 ClassroomItem _work({
@@ -139,5 +140,40 @@ void main() {
   test('Points drop a needless .0', () {
     expect(formatPoints(18), '18');
     expect(formatPoints(17.5), '17.5');
+  });
+
+  test('Spots announcements that cancel a class (US-17)', () {
+    expect(
+      mentionsCancellation("Today's lecture is CANCELLED due to rain"),
+      isTrue,
+    );
+    expect(mentionsCancellation('Class postponed to Thursday'), isTrue);
+    expect(mentionsCancellation('No class tomorrow'), isTrue);
+    expect(mentionsCancellation('The class is off today'), isTrue);
+    expect(mentionsCancellation('Office hours on Friday'), isFalse);
+    expect(mentionsCancellation('Quiz 2 on Monday'), isFalse);
+  });
+
+  test('Suggests the Marks component for a returned grade (US-18)', () {
+    const List<Component> components = [
+      Component(id: 1, courseId: 1, name: 'Quizzes', weight: 10),
+      Component(id: 2, courseId: 1, name: 'Assignments', weight: 15),
+      Component(id: 3, courseId: 1, name: 'Final', weight: 50),
+    ];
+    const ClassroomItem quiz = ClassroomItem(
+      id: 'q',
+      classroomCourseId: 'c',
+      kind: 'work',
+      title: 'Quiz 2',
+    );
+    const ClassroomItem lab = ClassroomItem(
+      id: 'l',
+      classroomCourseId: 'c',
+      kind: 'work',
+      title: 'Lab 3',
+    );
+    expect(suggestedComponentId(quiz, components), 1);
+    expect(suggestedComponentId(lab, components), 2);
+    expect(suggestedComponentId(lab, const []), isNull);
   });
 }

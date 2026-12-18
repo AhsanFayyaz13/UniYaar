@@ -214,6 +214,32 @@ class ClassroomRepo {
     return rows.map(ClassroomItem.fromMap).toList();
   }
 
+  /// Announcements posted on [day] in ticked classes linked to a course,
+  /// grouped by app course id (for "Mark today's class as cancelled?").
+  Future<Map<int, List<ClassroomItem>>> getAnnouncementsOn(DateTime day) async {
+    final String date =
+        '${day.year.toString().padLeft(4, '0')}-'
+        '${day.month.toString().padLeft(2, '0')}-'
+        '${day.day.toString().padLeft(2, '0')}';
+    final Database db = await _openDb();
+    final List<Map<String, Object?>> rows = await db.rawQuery(
+      'SELECT classroom_items.*, classroom_links.course_id AS app_course_id '
+      'FROM classroom_items JOIN classroom_links '
+      'ON classroom_items.classroom_course_id = '
+      'classroom_links.classroom_course_id '
+      'WHERE classroom_items.kind = ? AND classroom_links.ignored = 0 '
+      'AND classroom_links.course_id IS NOT NULL '
+      'AND classroom_items.posted_at LIKE ?',
+      ['announcement', '$date%'],
+    );
+    final Map<int, List<ClassroomItem>> byCourse = {};
+    for (final Map<String, Object?> row in rows) {
+      final int courseId = row['app_course_id'] as int;
+      byCourse.putIfAbsent(courseId, () => []).add(ClassroomItem.fromMap(row));
+    }
+    return byCourse;
+  }
+
   /// The Classroom class name of each synced coursework id, so Tasks can
   /// label work from a "Classroom only" class, e.g. "FYP F-23".
   Future<Map<String, String>> getClassNamesByWorkId() async {

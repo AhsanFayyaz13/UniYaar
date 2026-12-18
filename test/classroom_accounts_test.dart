@@ -14,6 +14,7 @@ import 'package:uniyaar/db/app_database.dart';
 import 'package:uniyaar/logic/classroom_mapper.dart';
 import 'package:uniyaar/models/classroom_course_data.dart';
 import 'package:uniyaar/models/classroom_course_work_data.dart';
+import 'package:uniyaar/models/classroom_item.dart';
 import 'package:uniyaar/models/classroom_link.dart';
 import 'package:uniyaar/models/course.dart';
 import 'package:uniyaar/models/task.dart';
@@ -88,6 +89,58 @@ void main() {
     expect(links.single.ignored, isFalse); // still chosen
     expect(await SettingsRepo().getString(SettingsKeys.classroomAccounts), uni);
     expect(await repo.getItems('pdc'), isEmpty); // the new table exists
+  });
+
+  test("Today's announcements are found for linked, ticked classes", () async {
+    final int courseId = await CourseRepo().saveCourse(
+      const Course(name: 'MAD', creditHours: 3, color: 0xff123456),
+    );
+    final ClassroomRepo repo = ClassroomRepo();
+    await repo.refreshCourses(const [
+      ClassroomLink(
+        classroomCourseId: 'mad',
+        classroomName: 'MAD',
+        accountEmail: uni,
+      ),
+      ClassroomLink(
+        classroomCourseId: 'other',
+        classroomName: 'Other',
+        accountEmail: uni,
+      ),
+    ]);
+    await repo.saveCourseChoices(uni, {'mad': courseId, 'other': null});
+    await repo.saveItems('mad', 'announcement', [
+      ClassroomItem(
+        id: 'today',
+        classroomCourseId: 'mad',
+        kind: 'announcement',
+        title: 'No class today',
+        postedAt: DateTime(2026, 12, 18, 8).toIso8601String(),
+      ),
+      ClassroomItem(
+        id: 'yesterday',
+        classroomCourseId: 'mad',
+        kind: 'announcement',
+        title: 'Quiz tomorrow',
+        postedAt: DateTime(2026, 12, 17, 8).toIso8601String(),
+      ),
+    ]);
+    // A Classroom-only class has no timetable class to cancel.
+    await repo.saveItems('other', 'announcement', [
+      ClassroomItem(
+        id: 'other-today',
+        classroomCourseId: 'other',
+        kind: 'announcement',
+        title: 'No class today',
+        postedAt: DateTime(2026, 12, 18, 9).toIso8601String(),
+      ),
+    ]);
+
+    final Map<int, List<ClassroomItem>> found = await repo.getAnnouncementsOn(
+      DateTime(2026, 12, 18),
+    );
+    expect(found.keys, [courseId]);
+    expect(found[courseId]!.single.id, 'today');
   });
 
   test(

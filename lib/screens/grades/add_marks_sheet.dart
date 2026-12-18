@@ -84,7 +84,9 @@ class _AddMarksSheetState extends State<AddMarksSheet> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  widget.mark == null ? 'Add marks' : 'Edit marks',
+                  // A prefilled new mark (no id yet, e.g. from Classroom) is still
+                  // "Add marks".
+                  widget.mark?.id == null ? 'Add marks' : 'Edit marks',
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
                 const SizedBox(height: 16),

@@ -58,6 +58,7 @@ class _CourseClassroomTabState extends State<CourseClassroomTab> {
                 for (final ClassroomLink link in links) link.classroomCourseId,
               ],
               classroomRepo: _repo!,
+              courseId: widget.courseId,
             );
           },
     );
