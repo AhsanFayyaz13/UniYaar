@@ -63,15 +63,6 @@ class SettingsRepo {
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
-  Future<void> setInt(String key, int value) =>
-      setString(key, value.toString());
-
-  Future<void> setDouble(String key, double value) =>
-      setString(key, value.toString());
-
-  Future<void> setBool(String key, bool value) =>
-      setString(key, value ? '1' : '0');
-
   /// Saves related settings together so a partial update is never visible.
   Future<void> saveSettings(Map<String, String> values) async {
     final Database db = await _openDb();

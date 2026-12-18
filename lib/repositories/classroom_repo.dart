@@ -104,45 +104,6 @@ class ClassroomRepo {
     });
   }
 
-  /// Links a Classroom class to an existing local course.
-  Future<void> linkCourse(String classroomCourseId, int courseId) async {
-    final Database db = await _openDb();
-    final int updated = await db.update(
-      'classroom_links',
-      {'course_id': courseId, 'ignored': 0},
-      where: 'classroom_course_id = ?',
-      whereArgs: [classroomCourseId],
-    );
-    if (updated == 0) {
-      throw StateError('The Classroom course no longer exists.');
-    }
-  }
-
-  /// Marks a Classroom class ignored or makes it available for linking again.
-  Future<void> setIgnored(String classroomCourseId, bool ignored) async {
-    final Database db = await _openDb();
-    final int updated = await db.update(
-      'classroom_links',
-      {'ignored': ignored ? 1 : 0},
-      where: 'classroom_course_id = ?',
-      whereArgs: [classroomCourseId],
-    );
-    if (updated == 0) {
-      throw StateError('The Classroom course no longer exists.');
-    }
-  }
-
-  /// Makes a ticked class "Classroom only" (no app course).
-  Future<void> unlinkCourse(String classroomCourseId) async {
-    final Database db = await _openDb();
-    await db.update(
-      'classroom_links',
-      {'course_id': null},
-      where: 'classroom_course_id = ?',
-      whereArgs: [classroomCourseId],
-    );
-  }
-
   /// Returns the ticked classes of one account (linked or Classroom only).
   Future<List<ClassroomLink>> getChosenLinks(String email) async {
     final Database db = await _openDb();

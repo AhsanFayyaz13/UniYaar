@@ -1,6 +1,5 @@
 // Suggests course details from parsed weekly sessions before the user reviews them.
 
-import '../models/course.dart';
 import '../utils/constants.dart';
 import 'timetable_parser.dart';
 
@@ -24,21 +23,6 @@ class CourseImportSuggestion {
     required this.color,
     required this.sessions,
   });
-
-  /// Builds an editable course suggestion, e.g. a PDC import with 4 credits.
-  Course toCourse({int? id}) {
-    return Course(
-      id: id,
-      name: name,
-      shortName: shortName,
-      code: code,
-      creditHours: creditHours,
-      instructor: instructor,
-      room: room,
-      color: color,
-      source: sourceImport,
-    );
-  }
 }
 
 /// Groups sessions by code and suggests names, abbreviations, credits and defaults.

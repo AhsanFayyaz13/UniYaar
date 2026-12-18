@@ -1,17 +1,36 @@
-# uniyaar
+# UniYaar
 
-UniYaar - Your uni ka yaar
+*Your uni ka yaar.* An offline-first Flutter Android app for IIUI students
+(MAD course semester project, Fall 2026).
 
-## Getting Started
+- Imports the class timetable and exam date sheet from the university's Excel
+  files (pick your batch, add classes from other sections).
+- Syncs coursework, materials and announcements from Google Classroom,
+  read-only, for one or more Google accounts.
+- Attendance from after-class notifications or auto-present, with the IIUI
+  "more than 75%" meter.
+- Class, deadline, exam and bus reminders; marks, "What do I need?", GPA and
+  CGPA.
 
-This project is a starting point for a Flutter application.
+All data stays on the phone (SQLite). There is no backend.
 
-A few resources to get you started if this is your first Flutter project:
+## Docs
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+- [`docs/SPEC.md`](docs/SPEC.md): features, rules, schema and build plan (the
+  source of truth).
+- [`docs/START_HERE.md`](docs/START_HERE.md): laptop setup and the daily plan.
+- [`docs/report-notes.md`](docs/report-notes.md): notes for the report and viva.
+- [`docs/PRIVACY_POLICY.md`](docs/PRIVACY_POLICY.md): privacy policy.
+- [`CLAUDE.md`](CLAUDE.md): rules for working on the code.
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## Commands
+
+```
+flutter pub get
+flutter analyze
+flutter test
+flutter run --dart-define=GOOGLE_SERVER_CLIENT_ID=YOUR_WEB_OAUTH_CLIENT_ID
+flutter build apk --release --dart-define=GOOGLE_SERVER_CLIENT_ID=YOUR_WEB_OAUTH_CLIENT_ID
+```
+
+The Google Cloud setup for Classroom is in SPEC §10.
