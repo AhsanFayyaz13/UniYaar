@@ -15,6 +15,10 @@ class AttendanceMeter {
   final int? canMiss;
   final int? mustAttend;
 
+  /// The rule this meter was checked against, e.g. 0.75 for "more than 75%".
+  /// The meter card draws a marker at this point on its bar.
+  final double threshold;
+
   const AttendanceMeter({
     required this.attended,
     required this.held,
@@ -22,6 +26,7 @@ class AttendanceMeter {
     required this.isOkay,
     required this.canMiss,
     required this.mustAttend,
+    required this.threshold,
   });
 }
 
@@ -61,6 +66,7 @@ AttendanceMeter calculateAttendance({
       isOkay: false,
       canMiss: null,
       mustAttend: null,
+      threshold: threshold,
     );
   }
 
@@ -89,6 +95,7 @@ AttendanceMeter calculateAttendance({
       isOkay: true,
       canMiss: canMiss,
       mustAttend: null,
+      threshold: threshold,
     );
   }
 
@@ -114,6 +121,7 @@ AttendanceMeter calculateAttendance({
     isOkay: false,
     canMiss: null,
     mustAttend: mustAttend,
+    threshold: threshold,
   );
 }
 

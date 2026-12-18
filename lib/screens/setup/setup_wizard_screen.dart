@@ -519,10 +519,14 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
             return const Center(child: CircularProgressIndicator());
           }
           if (snapshot.hasError) {
+            debugPrint('Could not save setup: ${snapshot.error}');
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('Could not save your setup. Details: ${snapshot.error}'),
+                const Text(
+                  'Could not save your setup. Nothing was lost. Please try '
+                  'again.',
+                ),
                 const SizedBox(height: 8),
                 FilledButton(
                   onPressed: () => setState(() => _saveFuture = _saveSetup()),

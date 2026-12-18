@@ -10,6 +10,7 @@ import '../../repositories/settings_repo.dart';
 import '../../services/notification_service.dart';
 import '../../utils/constants.dart';
 import '../courses/courses_screen.dart';
+import '../../widgets/error_state.dart';
 import '../home_shell.dart';
 import '../timetable/timetable_import_screen.dart';
 import 'setup_wizard_screen.dart';
@@ -110,24 +111,12 @@ class _AppStartupGateState extends State<AppStartupGate> {
           );
         }
         if (snapshot.hasError) {
+          // Technical details go to the debug log, not the screen.
+          debugPrint('Could not open the local database: ${snapshot.error}');
           return Scaffold(
-            body: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text('UniYaar could not open its local database.'),
-                    const SizedBox(height: 8),
-                    Text('Details: ${snapshot.error}'),
-                    const SizedBox(height: 16),
-                    FilledButton(
-                      onPressed: _retry,
-                      child: const Text('Try again'),
-                    ),
-                  ],
-                ),
-              ),
+            body: ErrorState(
+              title: 'UniYaar could not open its local database.',
+              onRetry: _retry,
             ),
           );
         }

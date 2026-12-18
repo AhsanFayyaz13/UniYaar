@@ -1,5 +1,6 @@
 // Material 3 theme for the whole app (SPEC §11): indigo seed, status colours,
-// light background and 12 px rounded corners.
+// light background and 12 px rounded corners. Also a matching dark theme that
+// follows the phone's dark mode setting.
 
 import 'package:material_ui/material_ui.dart';
 
@@ -9,29 +10,135 @@ class AppColors {
   static const Color warning = Color(0xFFD97706);
   static const Color danger = Color(0xFFDC2626);
   static const Color background = Color(0xFFF8FAFC);
+
+  // Lighter versions of the status colours, so they keep at least 4.5:1
+  // contrast on the dark background (SPEC §11 accessibility).
+  static const Color successDark = Color(0xFF4ADE80);
+  static const Color warningDark = Color(0xFFFBBF24);
+  static const Color dangerDark = Color(0xFFF87171);
+  static const Color backgroundDark = Color(0xFF0F1117);
+}
+
+/// The status colours to use on the current screen. In dark mode it returns
+/// the lighter versions, so green, amber and red stay easy to read.
+class StatusColors {
+  final Color success;
+  final Color warning;
+  final Color danger;
+
+  const StatusColors({
+    required this.success,
+    required this.warning,
+    required this.danger,
+  });
+
+  static StatusColors of(BuildContext context) {
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    if (isDark) {
+      return const StatusColors(
+        success: AppColors.successDark,
+        warning: AppColors.warningDark,
+        danger: AppColors.dangerDark,
+      );
+    }
+    return const StatusColors(
+      success: AppColors.success,
+      warning: AppColors.warning,
+      danger: AppColors.danger,
+    );
+  }
 }
 
 const double appCornerRadius = 12;
 
+/// The light theme (the default in SPEC §11).
 ThemeData buildAppTheme() {
   final ColorScheme scheme = ColorScheme.fromSeed(seedColor: AppColors.seed);
+  return _buildTheme(
+    scheme: scheme,
+    background: AppColors.background,
+    cardColor: Colors.white,
+  );
+}
+
+/// The dark theme, used when the phone is in dark mode.
+ThemeData buildDarkAppTheme() {
+  final ColorScheme scheme = ColorScheme.fromSeed(
+    seedColor: AppColors.seed,
+    brightness: Brightness.dark,
+  );
+  return _buildTheme(
+    scheme: scheme,
+    background: AppColors.backgroundDark,
+    cardColor: scheme.surfaceContainer,
+  );
+}
+
+/// Shared settings for both themes, so light and dark look the same apart
+/// from their colours.
+ThemeData _buildTheme({
+  required ColorScheme scheme,
+  required Color background,
+  required Color cardColor,
+}) {
   final RoundedRectangleBorder rounded = RoundedRectangleBorder(
     borderRadius: BorderRadius.circular(appCornerRadius),
+  );
+  // Cards are flat with a thin outline instead of a shadow.
+  final RoundedRectangleBorder outlined = RoundedRectangleBorder(
+    borderRadius: BorderRadius.circular(appCornerRadius),
+    side: BorderSide(color: scheme.outlineVariant),
+  );
+  final TextTheme baseText = ThemeData(
+    useMaterial3: true,
+    colorScheme: scheme,
+  ).textTheme;
+  // Slightly bolder headings so each screen is easier to scan.
+  final TextTheme textTheme = baseText.copyWith(
+    headlineSmall: baseText.headlineSmall?.copyWith(
+      fontWeight: FontWeight.w700,
+    ),
+    titleLarge: baseText.titleLarge?.copyWith(fontWeight: FontWeight.w600),
+    titleMedium: baseText.titleMedium?.copyWith(fontWeight: FontWeight.w600),
   );
 
   return ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
-    scaffoldBackgroundColor: AppColors.background,
-    appBarTheme: const AppBarTheme(
-      backgroundColor: AppColors.background,
+    textTheme: textTheme,
+    scaffoldBackgroundColor: background,
+    appBarTheme: AppBarTheme(
+      backgroundColor: background,
+      surfaceTintColor: Colors.transparent,
       centerTitle: false,
+      titleTextStyle: textTheme.titleLarge?.copyWith(
+        color: scheme.onSurface,
+        fontWeight: FontWeight.w700,
+      ),
     ),
     cardTheme: CardThemeData(
-      color: Colors.white,
-      elevation: 1,
-      shape: rounded,
+      color: cardColor,
+      elevation: 0,
+      shape: outlined,
+      margin: const EdgeInsets.symmetric(vertical: 4),
     ),
+    listTileTheme: ListTileThemeData(
+      shape: rounded,
+      iconColor: scheme.onSurfaceVariant,
+    ),
+    chipTheme: ChipThemeData(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      side: BorderSide(color: scheme.outlineVariant),
+    ),
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: cardColor,
+      indicatorColor: scheme.primaryContainer,
+      surfaceTintColor: Colors.transparent,
+      labelTextStyle: WidgetStatePropertyAll<TextStyle?>(
+        textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600),
+      ),
+    ),
+    floatingActionButtonTheme: FloatingActionButtonThemeData(shape: rounded),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         minimumSize: const Size(48, 48), // touch target at least 48 dp
@@ -44,11 +151,21 @@ ThemeData buildAppTheme() {
         shape: rounded,
       ),
     ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+    ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: SegmentedButton.styleFrom(minimumSize: const Size(48, 48)),
+    ),
     inputDecorationTheme: InputDecorationTheme(
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(appCornerRadius),
       ),
     ),
+    progressIndicatorTheme: ProgressIndicatorThemeData(
+      linearTrackColor: scheme.surfaceContainerHighest,
+    ),
+    dividerTheme: DividerThemeData(color: scheme.outlineVariant, space: 1),
     snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
   );
 }

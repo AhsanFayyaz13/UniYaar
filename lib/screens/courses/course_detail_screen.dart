@@ -20,7 +20,17 @@ import 'slot_form_sheet.dart';
 class CourseDetailScreen extends StatefulWidget {
   final Course course;
 
-  const CourseDetailScreen({super.key, required this.course});
+  /// The tab to open first: 0 Classes, 1 Attendance, 2 Marks, 3 Tasks.
+  /// Grades opens the Marks tab, where What do I need? is.
+  final int initialTab;
+
+  static const int marksTab = 2;
+
+  const CourseDetailScreen({
+    super.key,
+    required this.course,
+    this.initialTab = 0,
+  });
 
   @override
   State<CourseDetailScreen> createState() => _CourseDetailScreenState();
@@ -38,7 +48,11 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
   void initState() {
     super.initState();
     _course = widget.course;
-    _tabController = TabController(length: 4, vsync: this);
+    _tabController = TabController(
+      length: 4,
+      vsync: this,
+      initialIndex: widget.initialTab,
+    );
     // Rebuild when the tab changes so the "Add class time" button only shows
     // on the Classes tab.
     _tabController.addListener(() {
