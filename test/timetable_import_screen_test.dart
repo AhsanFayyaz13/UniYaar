@@ -32,6 +32,30 @@ void main() {
     expect(find.text('Class timetable'), findsOneWidget);
     expect(find.text('Exam date sheet'), findsOneWidget);
   });
+
+  testWidgets('Setup can open the selected import mode directly', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          Provider<CourseRepo>.value(value: _FakeCourseRepo()),
+          Provider<SettingsRepo>.value(value: SettingsRepo()),
+          Provider<TimetableImportRepo>.value(value: TimetableImportRepo()),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(),
+          home: const TimetableImportScreen(
+            initialMode: TimetableImportMode.exams,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Import exam dates'), findsOneWidget);
+    expect(find.text('Exam date sheet'), findsOneWidget);
+    expect(find.text('Class timetable'), findsNothing);
+  });
 }
 
 class _FakeCourseRepo extends CourseRepo {

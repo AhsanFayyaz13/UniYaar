@@ -5,14 +5,21 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'package:uniyaar/logic/schedule.dart';
+import 'package:uniyaar/models/classroom_link.dart';
+import 'package:uniyaar/models/course.dart';
 import 'package:uniyaar/repositories/attendance_repo.dart';
 import 'package:uniyaar/repositories/bus_route_repo.dart';
+import 'package:uniyaar/repositories/classroom_repo.dart';
+import 'package:uniyaar/repositories/course_repo.dart';
 import 'package:uniyaar/repositories/settings_repo.dart';
+import 'package:uniyaar/repositories/task_repo.dart';
 import 'package:uniyaar/repositories/timetable_editor_repo.dart';
 import 'package:uniyaar/repositories/timetable_repo.dart';
 import 'package:uniyaar/screens/more/more_screen.dart';
 import 'package:uniyaar/screens/settings/settings_screen.dart';
 import 'package:uniyaar/services/bus_schedule_service.dart';
+import 'package:uniyaar/services/classroom_service.dart';
+import 'package:uniyaar/services/classroom_sync_coordinator.dart';
 import 'package:uniyaar/services/notification_service.dart';
 import 'package:uniyaar/utils/constants.dart';
 import 'package:uniyaar/utils/theme.dart';
@@ -61,13 +68,7 @@ void main() {
     final _FakeNotificationService notificationService =
         _FakeNotificationService(settingsRepo);
     await tester.pumpWidget(
-      MultiProvider(
-        providers: [
-          Provider<SettingsRepo>.value(value: settingsRepo),
-          Provider<NotificationService>.value(value: notificationService),
-        ],
-        child: MaterialApp(theme: buildAppTheme(), home: const MoreScreen()),
-      ),
+      _settingsProviders(settingsRepo, notificationService, const MoreScreen()),
     );
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
@@ -117,13 +118,61 @@ Widget _settingsHost(
   SettingsRepo settingsRepo,
   NotificationService notificationService,
 ) {
+  return _settingsProviders(
+    settingsRepo,
+    notificationService,
+    const SettingsScreen(),
+  );
+}
+
+Widget _settingsProviders(
+  SettingsRepo settingsRepo,
+  NotificationService notificationService,
+  Widget home,
+) {
+  final ClassroomRepo classroomRepo = _EmptyClassroomRepo();
+  final CourseRepo courseRepo = _EmptyCourseRepo();
+  final TaskRepo taskRepo = TaskRepo();
+  final ClassroomSyncCoordinator syncCoordinator =
+      _FakeClassroomSyncCoordinator(
+        settingsRepo: settingsRepo,
+        classroomRepo: classroomRepo,
+        courseRepo: courseRepo,
+        taskRepo: taskRepo,
+        notificationService: notificationService,
+      );
   return MultiProvider(
     providers: [
       Provider<SettingsRepo>.value(value: settingsRepo),
+      Provider<ClassroomService>.value(value: ClassroomService()),
+      Provider<ClassroomRepo>.value(value: classroomRepo),
+      Provider<CourseRepo>.value(value: courseRepo),
+      Provider<TaskRepo>.value(value: taskRepo),
+      Provider<ClassroomSyncCoordinator>.value(value: syncCoordinator),
       Provider<NotificationService>.value(value: notificationService),
     ],
-    child: MaterialApp(theme: buildAppTheme(), home: const SettingsScreen()),
+    child: MaterialApp(theme: buildAppTheme(), home: home),
   );
+}
+
+class _EmptyClassroomRepo extends ClassroomRepo {
+  @override
+  Future<List<ClassroomLink>> getLinks() async => [];
+}
+
+class _EmptyCourseRepo extends CourseRepo {
+  @override
+  Future<List<Course>> getCourses() async => [];
+}
+
+class _FakeClassroomSyncCoordinator extends ClassroomSyncCoordinator {
+  _FakeClassroomSyncCoordinator({
+    required super.settingsRepo,
+    required super.classroomRepo,
+    required super.courseRepo,
+    required super.taskRepo,
+    required super.notificationService,
+  }) : super(classroomService: ClassroomService());
 }
 
 class _MemorySettingsRepo extends SettingsRepo {
@@ -158,6 +207,7 @@ class _FakeNotificationService extends NotificationService {
         settingsRepo: settingsRepo,
         timetableRepo: TimetableRepo(settingsRepo: settingsRepo),
         attendanceRepo: AttendanceRepo(settingsRepo: settingsRepo),
+        taskRepo: TaskRepo(),
         busScheduleService: BusScheduleService(
           busRouteRepo: BusRouteRepo(),
           timetableRepo: TimetableEditorRepo(),

@@ -10,6 +10,7 @@ import 'package:uniyaar/logic/bus_schedule.dart';
 import 'package:uniyaar/repositories/attendance_repo.dart';
 import 'package:uniyaar/repositories/bus_route_repo.dart';
 import 'package:uniyaar/repositories/settings_repo.dart';
+import 'package:uniyaar/repositories/task_repo.dart';
 import 'package:uniyaar/repositories/timetable_editor_repo.dart';
 import 'package:uniyaar/repositories/timetable_repo.dart';
 import 'package:uniyaar/screens/bus/bus_screen.dart';
@@ -183,6 +184,7 @@ class _FakeNotificationService extends NotificationService {
         settingsRepo: SettingsRepo(),
         timetableRepo: TimetableRepo(settingsRepo: SettingsRepo()),
         attendanceRepo: AttendanceRepo(settingsRepo: SettingsRepo()),
+        taskRepo: TaskRepo(),
       );
 
   bool permissionRequested = false;

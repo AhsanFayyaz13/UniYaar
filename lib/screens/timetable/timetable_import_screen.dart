@@ -15,10 +15,12 @@ import '../../repositories/timetable_import_repo.dart';
 import '../../services/timetable_import_service.dart';
 import '../../utils/constants.dart';
 
-enum _ImportMode { timetable, exams }
+enum TimetableImportMode { timetable, exams }
 
 class TimetableImportScreen extends StatefulWidget {
-  const TimetableImportScreen({super.key});
+  final TimetableImportMode? initialMode;
+
+  const TimetableImportScreen({super.key, this.initialMode});
 
   @override
   State<TimetableImportScreen> createState() => _TimetableImportScreenState();
@@ -30,7 +32,7 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
   SettingsRepo? _settingsRepo;
   TimetableImportRepo? _importRepo;
 
-  _ImportMode? _mode;
+  TimetableImportMode? _mode;
   bool _loading = false;
   List<Course> _courses = [];
   List<ParsedTimetableSheet> _timetableSheets = [];
@@ -55,7 +57,7 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
     _importRepo ??= Provider.of<TimetableImportRepo>(context, listen: false);
   }
 
-  Future<void> _startImport(_ImportMode mode) async {
+  Future<void> _startImport(TimetableImportMode mode) async {
     setState(() {
       _loading = true;
       _mode = mode;
@@ -73,7 +75,7 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
       }
 
       final List<Course> courses = await _courseRepo!.getCourses();
-      if (mode == _ImportMode.timetable) {
+      if (mode == TimetableImportMode.timetable) {
         final List<ParsedTimetableSheet> sheets = _service.parseTimetableFile(
           fileName: file.name,
           bytes: file.bytes,
@@ -394,6 +396,38 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
   }
 
   Widget _buildModePicker() {
+    final TimetableImportMode? initialMode = widget.initialMode;
+    if (initialMode != null) {
+      final bool isTimetable = initialMode == TimetableImportMode.timetable;
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Text(
+            isTimetable ? 'Import your class timetable' : 'Import exam dates',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          const SizedBox(height: 12),
+          Card(
+            child: ListTile(
+              leading: Icon(
+                isTimetable
+                    ? Icons.calendar_month_outlined
+                    : Icons.event_note_outlined,
+              ),
+              title: Text(isTimetable ? 'Class timetable' : 'Exam date sheet'),
+              subtitle: Text(
+                isTimetable
+                    ? 'Import weekly classes from Excel or CSV.'
+                    : 'Import midterm or final exam dates.',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _startImport(initialMode),
+            ),
+          ),
+        ],
+      );
+    }
+
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -408,7 +442,7 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
             title: const Text('Class timetable'),
             subtitle: const Text('Import weekly classes from Excel or CSV.'),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () => _startImport(_ImportMode.timetable),
+            onTap: () => _startImport(TimetableImportMode.timetable),
           ),
         ),
         Card(
@@ -417,7 +451,7 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
             title: const Text('Exam date sheet'),
             subtitle: const Text('Import midterm or final exam dates.'),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () => _startImport(_ImportMode.exams),
+            onTap: () => _startImport(TimetableImportMode.exams),
           ),
         ),
       ],
@@ -425,7 +459,7 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
   }
 
   Widget _buildImportReview() {
-    final bool isTimetable = _mode == _ImportMode.timetable;
+    final bool isTimetable = _mode == TimetableImportMode.timetable;
     final List<String> sheets = isTimetable
         ? _timetableSheets
               .map((ParsedTimetableSheet item) => item.name)

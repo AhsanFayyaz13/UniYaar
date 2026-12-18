@@ -10,14 +10,22 @@ import 'package:uniyaar/logic/schedule.dart';
 import 'package:uniyaar/models/attendance_record.dart';
 import 'package:uniyaar/models/class_slot.dart';
 import 'package:uniyaar/models/course.dart';
+import 'package:uniyaar/models/grade_row.dart';
+import 'package:uniyaar/models/prev_semester.dart';
+import 'package:uniyaar/models/task.dart';
 import 'package:uniyaar/repositories/attendance_repo.dart';
 import 'package:uniyaar/repositories/bus_route_repo.dart';
+import 'package:uniyaar/repositories/classroom_repo.dart';
 import 'package:uniyaar/repositories/course_repo.dart';
+import 'package:uniyaar/repositories/marks_repo.dart';
 import 'package:uniyaar/repositories/settings_repo.dart';
+import 'package:uniyaar/repositories/task_repo.dart';
 import 'package:uniyaar/repositories/timetable_editor_repo.dart';
 import 'package:uniyaar/repositories/timetable_repo.dart';
 import 'package:uniyaar/screens/home_shell.dart';
 import 'package:uniyaar/services/bus_schedule_service.dart';
+import 'package:uniyaar/services/classroom_service.dart';
+import 'package:uniyaar/services/classroom_sync_coordinator.dart';
 import 'package:uniyaar/services/notification_service.dart';
 import 'package:uniyaar/utils/theme.dart';
 
@@ -33,17 +41,30 @@ void main() {
     final _FakeBusScheduleService busScheduleService = _FakeBusScheduleService(
       attendanceRepo: attendanceRepo,
     );
+    final _FakeCourseRepo courseRepo = _FakeCourseRepo();
+    final _FakeTaskRepo taskRepo = _FakeTaskRepo();
     final NotificationService notificationService = _FakeNotificationService(
       settingsRepo,
       timetableRepo,
       attendanceRepo,
       busScheduleService,
+      taskRepo,
     );
+    final ClassroomSyncCoordinator syncCoordinator =
+        _FakeClassroomSyncCoordinator(
+          settingsRepo: settingsRepo,
+          courseRepo: courseRepo,
+          taskRepo: taskRepo,
+          notificationService: notificationService,
+        );
     await tester.pumpWidget(
       MultiProvider(
         providers: [
           Provider<SettingsRepo>.value(value: settingsRepo),
-          Provider<CourseRepo>.value(value: _FakeCourseRepo()),
+          Provider<CourseRepo>.value(value: courseRepo),
+          Provider<MarksRepo>.value(value: _EmptyMarksRepo()),
+          Provider<TaskRepo>.value(value: taskRepo),
+          Provider<ClassroomSyncCoordinator>.value(value: syncCoordinator),
           Provider<TimetableEditorRepo>.value(value: TimetableEditorRepo()),
           Provider<TimetableRepo>.value(value: timetableRepo),
           Provider<AttendanceRepo>.value(value: attendanceRepo),
@@ -68,11 +89,11 @@ void main() {
       expect(find.widgetWithText(NavigationDestination, label), findsOneWidget);
     }
 
-    // Tap Grades: the Grades screen's message becomes visible.
+    // Tap Grades: with no courses, the Grades screen's empty message shows.
     await tester.tap(find.widgetWithText(NavigationDestination, 'Grades'));
     await tester.pumpAndSettle();
     expect(
-      find.text('Your marks, GPA and CGPA will show here.'),
+      find.text('Add courses and marks to see your GPA and CGPA.'),
       findsOneWidget,
     );
   });
@@ -95,6 +116,19 @@ void main() {
       creditHours: 3,
       color: 0xFF4F46E5,
     );
+    final _FakeCourseRepo courseRepo = _FakeCourseRepo()..courses = [course];
+    final _FakeTaskRepo taskRepo = _FakeTaskRepo()
+      ..dueTasks = [
+        Task(
+          id: 21,
+          courseId: 7,
+          kind: 'assignment',
+          title: 'PDC Assignment',
+          dueAt: DateTime.now().add(const Duration(days: 1)).toIso8601String(),
+          source: 'classroom',
+          externalId: 'work-21',
+        ),
+      ];
     final DateTime now = DateTime.now();
     final DateTime date = DateTime(now.year, now.month, now.day);
     final ClassSlot slot = ClassSlot(
@@ -142,13 +176,24 @@ void main() {
       timetableRepo,
       attendanceRepo,
       busScheduleService,
+      taskRepo,
     );
+    final ClassroomSyncCoordinator syncCoordinator =
+        _FakeClassroomSyncCoordinator(
+          settingsRepo: settingsRepo,
+          courseRepo: courseRepo,
+          taskRepo: taskRepo,
+          notificationService: notificationService,
+        );
 
     await tester.pumpWidget(
       MultiProvider(
         providers: [
           Provider<SettingsRepo>.value(value: settingsRepo),
-          Provider<CourseRepo>.value(value: _FakeCourseRepo()),
+          Provider<CourseRepo>.value(value: courseRepo),
+          Provider<MarksRepo>.value(value: _EmptyMarksRepo()),
+          Provider<TaskRepo>.value(value: taskRepo),
+          Provider<ClassroomSyncCoordinator>.value(value: syncCoordinator),
           Provider<TimetableEditorRepo>.value(value: TimetableEditorRepo()),
           Provider<TimetableRepo>.value(value: timetableRepo),
           Provider<AttendanceRepo>.value(value: attendanceRepo),
@@ -168,6 +213,15 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('75.0%'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('PDC Assignment'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('PDC Assignment'), findsOneWidget);
+    expect(find.text('Classroom'), findsOneWidget);
+    expect(find.textContaining('PDC · assignment'), findsOneWidget);
     expect(find.text('Short: attend the next 1'), findsOneWidget);
     expect(find.text('✓ Present (auto)'), findsOneWidget);
     expect(attendanceRepo.calls, containsAllInOrder(['materialize', 'meters']));
@@ -181,6 +235,73 @@ void main() {
     await tester.pumpAndSettle();
     expect(attendanceRepo.saved?.status, 'absent');
     expect(attendanceRepo.saved?.source, 'manual');
+  });
+
+  testWidgets('Today keeps local tasks visible when Classroom sync fails', (
+    WidgetTester tester,
+  ) async {
+    final SettingsRepo settingsRepo = SettingsRepo();
+    final _FakeTimetableRepo timetableRepo = _FakeTimetableRepo(settingsRepo);
+    final _FakeAttendanceRepo attendanceRepo = _FakeAttendanceRepo(
+      settingsRepo,
+    );
+    final _FakeBusScheduleService busScheduleService = _FakeBusScheduleService(
+      attendanceRepo: attendanceRepo,
+    );
+    final _FakeCourseRepo courseRepo = _FakeCourseRepo();
+    final _FakeTaskRepo taskRepo = _FakeTaskRepo()
+      ..dueTasks = [
+        Task(
+          id: 22,
+          kind: 'assignment',
+          title: 'Saved Classroom task',
+          dueAt: DateTime.now().add(const Duration(days: 1)).toIso8601String(),
+          source: 'classroom',
+          externalId: 'work-22',
+        ),
+      ];
+    final NotificationService notificationService = _FakeNotificationService(
+      settingsRepo,
+      timetableRepo,
+      attendanceRepo,
+      busScheduleService,
+      taskRepo,
+    );
+    final ClassroomSyncCoordinator syncCoordinator =
+        _FakeClassroomSyncCoordinator(
+          settingsRepo: settingsRepo,
+          courseRepo: courseRepo,
+          taskRepo: taskRepo,
+          notificationService: notificationService,
+          syncError: StateError('Google session expired'),
+        );
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          Provider<SettingsRepo>.value(value: settingsRepo),
+          Provider<CourseRepo>.value(value: courseRepo),
+          Provider<MarksRepo>.value(value: _EmptyMarksRepo()),
+          Provider<TaskRepo>.value(value: taskRepo),
+          Provider<ClassroomSyncCoordinator>.value(value: syncCoordinator),
+          Provider<TimetableEditorRepo>.value(value: TimetableEditorRepo()),
+          Provider<TimetableRepo>.value(value: timetableRepo),
+          Provider<AttendanceRepo>.value(value: attendanceRepo),
+          Provider<BusScheduleService>.value(value: busScheduleService),
+          Provider<NotificationService>.value(value: notificationService),
+        ],
+        child: MaterialApp(theme: buildAppTheme(), home: const HomeShell()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Classroom could not sync'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Saved Classroom task'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Saved Classroom task'), findsOneWidget);
   });
 }
 
@@ -200,9 +321,33 @@ class _FakeTimetableRepo extends TimetableRepo {
   }
 }
 
-class _FakeCourseRepo extends CourseRepo {
+class _EmptyMarksRepo extends MarksRepo {
   @override
-  Future<List<Course>> getCourses() async => [];
+  Future<List<GradeRow>> getGradeScale() async => [];
+
+  @override
+  Future<List<PrevSemester>> getPrevSemesters() async => [];
+}
+
+class _FakeCourseRepo extends CourseRepo {
+  List<Course> courses = [];
+
+  @override
+  Future<List<Course>> getCourses() async => courses;
+}
+
+class _FakeTaskRepo extends TaskRepo {
+  List<Task> dueTasks = [];
+
+  @override
+  Future<List<Task>> getTasks({
+    required bool done,
+    bool includeHidden = false,
+  }) async => [];
+
+  @override
+  Future<List<Task>> getDueWithin(DateTime start, DateTime end) async =>
+      dueTasks;
 }
 
 class _FakeBusScheduleService extends BusScheduleService {
@@ -219,10 +364,12 @@ class _FakeNotificationService extends NotificationService {
     TimetableRepo timetableRepo,
     AttendanceRepo attendanceRepo,
     BusScheduleService busScheduleService,
+    TaskRepo taskRepo,
   ) : super(
         settingsRepo: settingsRepo,
         timetableRepo: timetableRepo,
         attendanceRepo: attendanceRepo,
+        taskRepo: taskRepo,
         busScheduleService: busScheduleService,
       );
 
@@ -237,6 +384,30 @@ class _FakeNotificationService extends NotificationService {
 
   @override
   Future<void> rescheduleAll({DateTime? now}) async {}
+}
+
+class _FakeClassroomSyncCoordinator extends ClassroomSyncCoordinator {
+  final Object? syncError;
+
+  _FakeClassroomSyncCoordinator({
+    required super.settingsRepo,
+    required super.courseRepo,
+    required super.taskRepo,
+    required super.notificationService,
+    this.syncError,
+  }) : super(
+         classroomService: ClassroomService(),
+         classroomRepo: ClassroomRepo(),
+       );
+
+  @override
+  Future<bool> syncIfDue({DateTime? now, bool force = false}) async {
+    final Object? error = syncError;
+    if (error != null) {
+      throw error;
+    }
+    return false;
+  }
 }
 
 class _FakeAttendanceRepo extends AttendanceRepo {

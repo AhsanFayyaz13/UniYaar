@@ -9,9 +9,14 @@ import 'package:sqflite/sqflite.dart';
 import '../../db/app_database.dart';
 import '../../logic/schedule.dart';
 import '../../repositories/settings_repo.dart';
+import '../../repositories/classroom_repo.dart';
+import '../../repositories/course_repo.dart';
+import '../../services/classroom_sync_coordinator.dart';
 import '../../services/notification_service.dart';
 import '../../utils/constants.dart';
+import '../../widgets/classroom_connection_card.dart';
 import '../setup/app_startup_gate.dart';
+import 'grading_scale_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -311,12 +316,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onPressed: _saveReminderSettings,
           ),
         ]),
-        _section('More settings', const [
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(Icons.school_outlined),
-            title: Text('Google Classroom'),
-            subtitle: Text('Available when Classroom features are built.'),
+        _section('More settings', [
+          ClassroomConnectionCard(
+            syncCoordinator: context.read<ClassroomSyncCoordinator>(),
+            classroomRepo: context.read<ClassroomRepo>(),
+            courseRepo: context.read<CourseRepo>(),
+            settingsRepo: _settingsRepo!,
           ),
           ListTile(
             contentPadding: EdgeInsets.zero,
@@ -326,9 +331,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: Icon(Icons.grade_outlined),
-            title: Text('Grading scale'),
-            subtitle: Text('Available when grading settings are built.'),
+            leading: const Icon(Icons.grade_outlined),
+            title: const Text('Grading scale'),
+            subtitle: const Text('Letters, minimum % and grade points.'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (BuildContext context) => const GradingScaleScreen(),
+                ),
+              );
+            },
           ),
         ]),
         _section('Privacy', const [

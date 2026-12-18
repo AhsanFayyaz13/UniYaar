@@ -2,16 +2,33 @@
 
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
+import '../../repositories/classroom_repo.dart';
+import '../../repositories/course_repo.dart';
 import '../../repositories/settings_repo.dart';
+import '../../services/classroom_sync_coordinator.dart';
 import '../../services/notification_service.dart';
 import '../../utils/constants.dart';
 import '../../utils/theme.dart';
+import '../../widgets/classroom_connection_card.dart';
+
+class SetupFollowUp {
+  final bool addManualCourses;
+  final bool importTimetable;
+  final bool importExams;
+
+  const SetupFollowUp({
+    required this.addManualCourses,
+    required this.importTimetable,
+    required this.importExams,
+  });
+}
 
 class SetupWizardScreen extends StatefulWidget {
   final SettingsRepo settingsRepo;
   final NotificationService notificationService;
-  final VoidCallback onComplete;
+  final ValueChanged<SetupFollowUp> onComplete;
 
   const SetupWizardScreen({
     super.key,
@@ -38,7 +55,6 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
   String _rulesPreset = presetIiui;
   String _timetableChoice = 'skip';
   bool _importExams = false;
-  bool _classroomConnectSelected = false;
   Future<bool>? _permissionFuture;
   bool? _permissionGranted;
   Future<void>? _saveFuture;
@@ -111,14 +127,6 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
         _currentStep--;
       });
     }
-  }
-
-  void _showLaterMessage(String feature) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('$feature will be available in a later setup step.'),
-      ),
-    );
   }
 
   Future<bool> _requestNotifications() async {
@@ -355,13 +363,14 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
         const SizedBox(height: 16),
         _selectionCard(
           title: 'Import from Excel/CSV',
-          detail: 'Timetable import will be available in a later step.',
+          detail:
+              'Choose your timetable file and review the classes to import.',
           selected: _timetableChoice == 'import',
           onTap: () => setState(() => _timetableChoice = 'import'),
         ),
         _selectionCard(
           title: 'Add manually',
-          detail: 'Manual course and class entry will be available in a later step.',
+          detail: 'Add courses and class times from the Courses tab.',
           selected: _timetableChoice == 'manual',
           onTap: () => setState(() => _timetableChoice = 'manual'),
         ),
@@ -392,28 +401,13 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
           style: Theme.of(context).textTheme.headlineSmall,
         ),
         const SizedBox(height: 12),
-        const Text(
-          "UniYaar will read your Google Classroom classes, coursework due dates and whether "
-          "you've turned work in. It can't post, submit or change anything in Classroom. "
-          'This data stays on your phone and is only used for your tasks and reminders.',
+        ClassroomConnectionCard(
+          syncCoordinator: context.read<ClassroomSyncCoordinator>(),
+          classroomRepo: context.read<ClassroomRepo>(),
+          courseRepo: context.read<CourseRepo>(),
+          settingsRepo: widget.settingsRepo,
         ),
-        const SizedBox(height: 20),
-        FilledButton.icon(
-          onPressed: () {
-            setState(() => _classroomConnectSelected = true);
-            _showLaterMessage('Google Classroom connection');
-          },
-          icon: const Icon(Icons.link),
-          label: const Text('Connect Google Classroom'),
-        ),
-        OutlinedButton(
-          onPressed: () => setState(() => _classroomConnectSelected = false),
-          child: const Text('Skip'),
-        ),
-        if (_classroomConnectSelected)
-          const Text(
-            'No Google account is contacted until Classroom connection is implemented.',
-          ),
+        OutlinedButton(onPressed: _continue, child: const Text('Skip')),
       ],
     );
   }
@@ -527,7 +521,13 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
             );
           }
           return FilledButton(
-            onPressed: widget.onComplete,
+            onPressed: () => widget.onComplete(
+              SetupFollowUp(
+                addManualCourses: _timetableChoice == 'manual',
+                importTimetable: _timetableChoice == 'import',
+                importExams: _importExams,
+              ),
+            ),
             child: const Text('Open UniYaar'),
           );
         },

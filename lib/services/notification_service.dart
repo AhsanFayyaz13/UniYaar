@@ -14,10 +14,12 @@ import '../logic/attendance_prompts.dart';
 import '../logic/bus_schedule.dart';
 import '../logic/class_reminders.dart';
 import '../logic/schedule.dart';
+import '../logic/task_reminders.dart';
 import '../models/attendance_record.dart';
 import '../models/course.dart';
 import '../repositories/attendance_repo.dart';
 import '../repositories/settings_repo.dart';
+import '../repositories/task_repo.dart';
 import '../repositories/timetable_repo.dart';
 import '../utils/constants.dart';
 import 'attendance_automation.dart';
@@ -26,6 +28,8 @@ import 'bus_schedule_service.dart';
 class NotificationService {
   static const int _classReminderStartId = 1000000;
   static const int _classReminderEndId = 2000000;
+  static const int _taskReminderStartId = 2000000;
+  static const int _taskReminderEndId = 3000000;
   static const int _attendancePromptStartId = 5000000;
   static const int _attendancePromptEndId = 6000000;
   static const int _busIdStart = 6000000;
@@ -38,6 +42,7 @@ class NotificationService {
   final SettingsRepo _settingsRepo;
   final TimetableRepo _timetableRepo;
   final AttendanceRepo _attendanceRepo;
+  final TaskRepo _taskRepo;
   final BusScheduleService busScheduleService;
   final FlutterLocalNotificationsPlugin _plugin;
   bool _initialized = false;
@@ -46,11 +51,13 @@ class NotificationService {
     required SettingsRepo settingsRepo,
     required TimetableRepo timetableRepo,
     required AttendanceRepo attendanceRepo,
+    required TaskRepo taskRepo,
     required this.busScheduleService,
     FlutterLocalNotificationsPlugin? plugin,
   }) : _settingsRepo = settingsRepo,
        _timetableRepo = timetableRepo,
        _attendanceRepo = attendanceRepo,
+       _taskRepo = taskRepo,
        _plugin = plugin ?? FlutterLocalNotificationsPlugin();
 
   /// Initializes local timezone data and the Android notification plugin.
@@ -134,7 +141,7 @@ class NotificationService {
     await _plugin.cancelAll();
   }
 
-  /// Replaces UniYaar's class, attendance and bus reminders for seven days.
+  /// Replaces UniYaar's class, task, attendance and bus reminders for seven days.
   Future<void> rescheduleAll({DateTime? now}) async {
     await _ensureInitialized();
     if (defaultTargetPlatform != TargetPlatform.android) {
@@ -155,13 +162,18 @@ class NotificationService {
       final bool isClassReminder =
           request.id >= _classReminderStartId &&
           request.id < _classReminderEndId;
+      final bool isTaskReminder =
+          request.id >= _taskReminderStartId && request.id < _taskReminderEndId;
       final bool isAttendancePrompt =
           request.id >= _attendancePromptStartId &&
           request.id < _attendancePromptEndId;
       final bool isBusReminder =
           request.id >= _busIdStart && request.id < _busIdEnd ||
           request.payload == 'bus';
-      if (isClassReminder || isAttendancePrompt || isBusReminder) {
+      if (isClassReminder ||
+          isTaskReminder ||
+          isAttendancePrompt ||
+          isBusReminder) {
         await _plugin.cancel(id: request.id);
       }
     }
@@ -222,6 +234,12 @@ class NotificationService {
       attendance: attendance,
       now: currentTime,
       askMode: attendanceMode == attendanceModeAsk,
+      preciseReminders: preciseReminders,
+      exactAlarmPermissionGranted: exactAlarmPermissionGranted,
+    );
+    final List<TaskReminderPlan> taskPlans = buildTaskReminderPlans(
+      tasks: await _taskRepo.getTasks(done: false),
+      now: currentTime,
       preciseReminders: preciseReminders,
       exactAlarmPermissionGranted: exactAlarmPermissionGranted,
     );
@@ -293,6 +311,30 @@ class NotificationService {
           'slotId': plan.slotId,
           'date': plan.date,
         }),
+        androidScheduleMode: plan.useExactAlarm
+            ? AndroidScheduleMode.exactAllowWhileIdle
+            : AndroidScheduleMode.inexactAllowWhileIdle,
+      );
+    }
+
+    for (final TaskReminderPlan plan in taskPlans) {
+      await _plugin.zonedSchedule(
+        id: plan.notificationId,
+        title: appName,
+        body: plan.body,
+        scheduledDate: timezone.TZDateTime.from(
+          plan.scheduledAt,
+          timezone.local,
+        ),
+        notificationDetails: const NotificationDetails(
+          android: AndroidNotificationDetails(
+            'task_reminders',
+            'Task reminders',
+            channelDescription: 'Reminders before tasks and deadlines.',
+            importance: Importance.defaultImportance,
+            priority: Priority.defaultPriority,
+          ),
+        ),
         androidScheduleMode: plan.useExactAlarm
             ? AndroidScheduleMode.exactAllowWhileIdle
             : AndroidScheduleMode.inexactAllowWhileIdle,

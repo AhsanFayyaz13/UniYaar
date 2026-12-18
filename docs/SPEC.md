@@ -641,6 +641,7 @@ Check each package's current version and README when adding it. `google_sign_in`
    - create an **Android** OAuth client (package name + SHA-1 of the debug keystore, and later of the release keystore)
    - create a **Web** OAuth client too; its client ID is used as `serverClientId`
    - follow the `google_sign_in_android` README for the exact steps
+   - this app reads the Web client ID from `GOOGLE_SERVER_CLIENT_ID`; pass it with `--dart-define=GOOGLE_SERVER_CLIENT_ID=YOUR_WEB_OAUTH_CLIENT_ID` when running or building. Do not commit OAuth client secrets.
 5. **Known limits of Testing mode:**
    - at most 100 test users
    - each sign-in authorisation expires after 7 days, so the app shows "Reconnect Classroom" and the student taps once more
