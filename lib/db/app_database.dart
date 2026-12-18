@@ -9,7 +9,9 @@ import '../utils/constants.dart';
 
 class AppDatabase {
   static const String fileName = 'uniyaar.db';
-  static const int version = 1;
+  // Version 2 (group-agreed): classroom_links.account_email and the
+  // classroom_items table, for two Google accounts and the Classroom tab.
+  static const int version = 2;
 
   // One shared connection for the whole app.
   static Database? _db;
@@ -57,13 +59,44 @@ class AppDatabase {
     await insertDefaults(db);
   }
 
-  // No upgrades yet: version 1 is the first schema.
-  // Example for later: if (oldVersion < 2) { await db.execute('ALTER TABLE ...'); }
+  /// Upgrades an older database step by step, keeping all saved data.
   static Future<void> _onUpgrade(
     Database db,
     int oldVersion,
     int newVersion,
-  ) async {}
+  ) async {
+    if (oldVersion < 2) {
+      await upgradeToVersion2(db);
+    }
+  }
+
+  /// Version 2: remembers which Google account each Classroom class came
+  /// from, and adds the classroom_items table. The one account a version 1
+  /// phone had connected becomes the first entry in the accounts list.
+  static Future<void> upgradeToVersion2(DatabaseExecutor db) async {
+    await db.execute(
+      'ALTER TABLE classroom_links ADD COLUMN account_email TEXT',
+    );
+    await db.execute(createClassroomItemsTable);
+
+    final List<Map<String, Object?>> rows = await db.query(
+      'settings',
+      columns: ['value'],
+      where: 'key = ?',
+      whereArgs: [SettingsKeys.classroomEmail],
+    );
+    String email = '';
+    if (rows.isNotEmpty) {
+      email = (rows.first['value'] as String? ?? '').trim();
+    }
+    if (email.isNotEmpty) {
+      await db.update('classroom_links', {'account_email': email});
+      await db.insert('settings', {
+        'key': SettingsKeys.classroomAccounts,
+        'value': email,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    }
+  }
 
   /// Fills the default settings and the IIUI grade table (SPEC §6.0, §6.3).
   static Future<void> insertDefaults(DatabaseExecutor db) async {
@@ -81,6 +114,26 @@ class AppDatabase {
       });
     }
   }
+
+  /// Version 2: read-only copies of what was posted in a ticked Classroom
+  /// class (coursework with its status, materials, announcements).
+  static const String createClassroomItemsTable = '''
+CREATE TABLE classroom_items (
+  id TEXT PRIMARY KEY,
+  classroom_course_id TEXT NOT NULL
+    REFERENCES classroom_links(classroom_course_id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('work','material','announcement')),
+  title TEXT NOT NULL,
+  description TEXT,
+  work_type TEXT,
+  posted_at TEXT,
+  due_at TEXT,
+  state TEXT,
+  late INTEGER NOT NULL DEFAULT 0,
+  grade REAL,
+  max_points REAL,
+  link TEXT,
+  attachments TEXT)''';
 
   /// Every CREATE TABLE statement from SPEC §7, in an order that respects foreign keys.
   static const List<String> createTableStatements = [
@@ -175,7 +228,9 @@ CREATE TABLE classroom_links (
   classroom_name TEXT NOT NULL,
   classroom_section TEXT,
   course_id INTEGER REFERENCES courses(id) ON DELETE SET NULL,
-  ignored INTEGER NOT NULL DEFAULT 0)''',
+  ignored INTEGER NOT NULL DEFAULT 0,
+  account_email TEXT)''',
+    createClassroomItemsTable,
     '''
 CREATE TABLE prev_semesters (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -43,7 +43,9 @@ class SettingsKeys {
   static const String importExtraClasses = 'import_extra_classes'; // "batch|code" lines, see logic/import_extras.dart
   static const String preciseReminders = 'precise_reminders';
   static const String classroomConnected = 'classroom_connected';
-  static const String classroomEmail = 'classroom_email';
+  static const String classroomEmail = 'classroom_email'; // v1, kept for upgrades
+  static const String classroomAccounts = 'classroom_accounts'; // v2: comma list of emails
+  static const String classroomExpiredAccounts = 'classroom_expired_accounts'; // v2: comma list
   static const String classroomLastSync = 'classroom_last_sync';
   static const String classroomNeedsReconnect = 'classroom_needs_reconnect'; // 1 = sign-in expired
   static const String classroomNewTaskIds = 'classroom_new_task_ids'; // comma list, shown as "New"

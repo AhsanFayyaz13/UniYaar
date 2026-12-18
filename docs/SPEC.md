@@ -402,12 +402,15 @@ The app's numbers follow IIUI's official rules, so a student can trust them. The
   - `classroom.courses.readonly`
   - `classroom.coursework.me.readonly`
   - `classroom.student-submissions.me.readonly`, only if the submissions call needs it
-  - Could: `classroom.announcements.readonly`
+  - `classroom.courseworkmaterials.readonly` (lecture materials, schema v2)
+  - `classroom.announcements.readonly` (stream posts, schema v2)
 
   Ask for scopes from the Connect button (a user action), not at app start.
+- **Accounts (schema v2):** the student can connect more than one Google account (e.g. the university account and a personal Gmail). Each `classroom_links` row remembers its `account_email`; the list of accounts is the `classroom_accounts` setting. Sync runs for each account; a silent sign-in that fails marks only that account for reconnecting.
+- **Choosing courses (schema v2):** after an account connects, the student ticks "Which of these are your courses this semester?". Ticked classes have `ignored = 0`; the rest `ignored = 1`. New classes found later start unticked. A ticked class is linked to the app course with the same name or code (from the timetable); if there is none it stays **Classroom only** (`course_id` NULL): Classroom has no class times, so it doesn't become a course, but its work still goes to Tasks, labelled with the class name.
 - **Sync steps:**
   1. `courses.list(studentId: 'me', courseStates: ['ACTIVE'])` → save or refresh `classroom_links`. New classes trigger the Link-courses step.
-  2. For each linked course: `courseWork.list(courseId)` → for each item **with a due date**, upsert a task by `external_id = courseWork.id`. Fields:
+  2. For each ticked class: `courseWork.list(courseId)`. Every item, with or without a due date, is saved in `classroom_items` (kind `work`, with its submission state, late flag and grade). Then, → for each item **with a due date**, upsert a task by `external_id = courseWork.id`. Fields:
      - title
      - `due_at` = `dueDate` + `dueTime` in UTC, converted to local; if `dueTime` is missing, use 23:59 local
      - `kind` = `quiz` if the work type is a question, or the title contains "quiz" or "test"; otherwise `assignment`
@@ -421,7 +424,7 @@ The app's numbers follow IIUI's official rules, so a student can trust them. The
   - Offline → keep existing tasks and show "Last synced 2 h ago".
   - Authorisation expired → show a "Reconnect Classroom" banner.
   - The university has blocked access → show the message in §12 and continue without Classroom.
-- **Disconnect:** sign out and revoke, delete `classroom_links`, and ask "Keep imported tasks?" (Yes = they become manual tasks; No = delete them).
+- **Disconnect:** per account: delete that account's `classroom_links` (and their `classroom_items`), and ask "Keep imported tasks?" (Yes = they become manual tasks; No = delete them). Disconnecting the last account also signs out of Google.
 - **Google rules:** data from Google is used only to show tasks and reminders on this phone, and is never sent anywhere else (Google API Services User Data Policy, Limited Use). The scopes are read-only.
 
 ### 6.10 Attendance automation (`services/attendance_automation.dart`)
@@ -544,8 +547,25 @@ CREATE TABLE tasks (
 CREATE TABLE classroom_links (
   classroom_course_id TEXT PRIMARY KEY,
   classroom_name TEXT NOT NULL, classroom_section TEXT,
-  course_id INTEGER REFERENCES courses(id) ON DELETE SET NULL,
-  ignored INTEGER NOT NULL DEFAULT 0);
+  course_id INTEGER REFERENCES courses(id) ON DELETE SET NULL,   -- NULL = Classroom only
+  ignored INTEGER NOT NULL DEFAULT 0,      -- 1 = not one of my courses this semester
+  account_email TEXT);                     -- v2: the Google account it came from
+
+-- v2: everything posted in a ticked Classroom class, read-only copies.
+CREATE TABLE classroom_items (
+  id TEXT PRIMARY KEY,                     -- Classroom courseWork / material / announcement id
+  classroom_course_id TEXT NOT NULL REFERENCES classroom_links(classroom_course_id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('work','material','announcement')),
+  title TEXT NOT NULL,
+  description TEXT,
+  work_type TEXT,                          -- ASSIGNMENT | SHORT_ANSWER_QUESTION | MULTIPLE_CHOICE_QUESTION
+  posted_at TEXT,                          -- ISO 8601 local
+  due_at TEXT,                             -- ISO 8601 local; NULL = no due date
+  state TEXT,                              -- submission state, e.g. TURNED_IN, RETURNED
+  late INTEGER NOT NULL DEFAULT 0,
+  grade REAL, max_points REAL,
+  link TEXT,                               -- alternateLink (Open in Classroom)
+  attachments TEXT);                       -- one "title|url" per line
 
 CREATE TABLE prev_semesters (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -619,7 +639,7 @@ tools/reference_parser/  ref_parser.py + README (Python reference for §6.8 and 
 | Framework | Flutter stable, Dart null safety, Android minSdk 24 |
 | Storage | `sqflite` + `path`. No backend of our own |
 | State | `provider` |
-| Must packages | `sqflite`, `path`, `provider`, `intl`, `flutter_local_notifications`, `timezone`, `flutter_timezone`, `file_picker`, `excel_community`, `google_sign_in`, `extension_google_sign_in_as_googleapis_auth`, `googleapis`, `url_launcher` (open in Classroom) |
+| Must packages | `sqflite`, `path`, `provider`, `intl`, `flutter_local_notifications`, `timezone`, `flutter_timezone`, `file_picker`, `excel_community`, `google_sign_in`, `google_sign_in_platform_interface` (silent sign-in for a chosen account, schema v2), `extension_google_sign_in_as_googleapis_auth`, `googleapis`, `url_launcher` (open in Classroom) |
 | Could packages | `workmanager` (background sync), `adhan_dart` (prayer), `share_plus` (backup), `home_widget` |
 | Internet | `INTERNET` permission in the main `AndroidManifest.xml`, used only by Classroom sync |
 | Testing | `flutter_test` unit tests for all of `lib/logic/`; manual checklist (§14) on a real phone |
@@ -667,7 +687,8 @@ Check each package's current version and README when adding it. `google_sign_in`
 - **Notification permission:** "UniYaar reminds you before classes, buses and deadlines, and asks after each class whether you attended. Allow notifications so this works."
 - **Attendance mode:** "Ask me: after each class you'll get a notification with Present / Absent / Cancelled buttons. Auto-present: every class counts as attended unless you mark it otherwise. Only use this if you rarely miss classes."
 - **Precise reminders:** "Android may deliver reminders a few minutes late to save battery. Turn this on to allow exact timing. You'll be asked to allow 'Alarms & reminders'."
-- **Before connecting Classroom:** "UniYaar will read your Google Classroom classes, coursework due dates and whether you've turned work in. It can't post, submit or change anything. This data stays on your phone and is only used for your tasks and reminders."
+- **Before connecting Classroom:** "UniYaar will read your Google Classroom classes, coursework, materials, announcements, and whether you've turned work in and your returned grades. It can't post, submit or change anything. This data stays on your phone and is only used for your tasks, reminders and course pages." (schema v2: updated for the materials and announcements scopes)
+- **Choose Classroom courses:** "Which of these are your courses this semester?" with "Classroom has no class times, so a class that doesn't match a timetable course stays Classroom only: its work still goes to Tasks."
 - **Classroom blocked:** "Your university hasn't allowed this app to read Google Classroom. You can still add tasks by hand, or ask your IT department to allow it."
 - **Import problems:** "We couldn't read {n} cells. They're listed below. You can add those classes by hand."
 - **Past exams in a date sheet:** "These exams have already happened. Import them anyway as a record?"
