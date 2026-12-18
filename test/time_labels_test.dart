@@ -58,4 +58,28 @@ void main() {
       expect(dueLabel(DateTime(2026, 12, 28, 9), now).text, 'Due 28 Dec');
     });
   });
+
+  group('nextDueLabel', () {
+    final DateTime now = DateTime(2026, 12, 18, 22);
+
+    test('counts calendar days, not 24-hour blocks', () {
+      expect(
+        nextDueLabel(DateTime(2026, 12, 23, 9), now),
+        'Next due in 5 days',
+      );
+    });
+
+    test('says today with the time, and tomorrow', () {
+      expect(
+        nextDueLabel(DateTime(2026, 12, 18, 23, 30), now),
+        'Next due today at 23:30',
+      );
+      // Only 3 hours away, but it is the next calendar day.
+      expect(nextDueLabel(DateTime(2026, 12, 19, 1), now), 'Next due tomorrow');
+    });
+
+    test('works across the new year', () {
+      expect(nextDueLabel(DateTime(2027, 1, 2, 9), now), 'Next due in 15 days');
+    });
+  });
 }

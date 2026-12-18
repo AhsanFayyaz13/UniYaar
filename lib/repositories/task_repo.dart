@@ -152,6 +152,23 @@ class TaskRepo {
     return rows.map(Task.fromMap).toList();
   }
 
+  /// Returns the next visible, unfinished task due at or after [now], or null
+  /// when nothing is due. Used for "Next due in N days" on Today.
+  Future<Task?> getNextDue(DateTime now) async {
+    final Database db = await _openDb();
+    final List<Map<String, Object?>> rows = await db.query(
+      'tasks',
+      where: 'done = ? AND hidden = ? AND due_at >= ?',
+      whereArgs: [0, 0, now.toIso8601String()],
+      orderBy: 'due_at ASC',
+      limit: 1,
+    );
+    if (rows.isEmpty) {
+      return null;
+    }
+    return Task.fromMap(rows.first);
+  }
+
   /// Saves one completed Classroom snapshot and its last-sync time atomically.
   Future<void> applyClassroomSync({
     required List<Task> tasks,

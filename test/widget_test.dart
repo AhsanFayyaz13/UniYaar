@@ -272,7 +272,14 @@ void main() {
           source: 'classroom',
           externalId: 'work-22',
         ),
-      ];
+      ]
+      // A deadline beyond the 3-day list still shows as "Next due in N days".
+      ..nextDue = Task(
+        id: 23,
+        kind: 'project',
+        title: 'Final project report',
+        dueAt: DateTime.now().add(const Duration(days: 5)).toIso8601String(),
+      );
     final NotificationService notificationService = _FakeNotificationService(
       settingsRepo,
       timetableRepo,
@@ -315,6 +322,10 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('Saved Classroom task'), findsOneWidget);
+    expect(
+      find.textContaining('Next due in 5 days · Final project report'),
+      findsOneWidget,
+    );
   });
 }
 
@@ -351,6 +362,7 @@ class _FakeCourseRepo extends CourseRepo {
 
 class _FakeTaskRepo extends TaskRepo {
   List<Task> dueTasks = [];
+  Task? nextDue;
 
   @override
   Future<List<Task>> getTasks({
@@ -361,6 +373,9 @@ class _FakeTaskRepo extends TaskRepo {
   @override
   Future<List<Task>> getDueWithin(DateTime start, DateTime end) async =>
       dueTasks;
+
+  @override
+  Future<Task?> getNextDue(DateTime now) async => nextDue;
 }
 
 class _FakeBusScheduleService extends BusScheduleService {

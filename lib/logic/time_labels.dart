@@ -69,6 +69,23 @@ DueLabel dueLabel(DateTime due, DateTime now) {
   return DueLabel('Due ${DateFormat('d MMM').format(due)}', DueUrgency.later);
 }
 
+/// Says how far away the next deadline is, for the line on Today.
+/// Rules, counting calendar days (not 24-hour blocks):
+/// - same day → "Next due today at HH:mm"
+/// - next day → "Next due tomorrow"
+/// - otherwise → "Next due in N days"
+/// Example: now Fri 18 Dec 22:00, due Wed 23 Dec 09:00 → "Next due in 5 days".
+String nextDueLabel(DateTime due, DateTime now) {
+  final int days = _calendarDaysBetween(now, due);
+  if (days <= 0) {
+    return 'Next due today at ${DateFormat('HH:mm').format(due)}';
+  }
+  if (days == 1) {
+    return 'Next due tomorrow';
+  }
+  return 'Next due in $days days';
+}
+
 /// Whole calendar days from [from] to [to], ignoring the time of day.
 /// UTC dates are used so a daylight-saving change can't give 0.96 days.
 int _calendarDaysBetween(DateTime from, DateTime to) {

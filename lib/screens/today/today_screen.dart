@@ -126,6 +126,8 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
       now,
       now.add(const Duration(days: 3)),
     );
+    // The very next deadline, even if it is more than 3 days away.
+    final Task? nextDue = await _taskRepo!.getNextDue(now);
     final List<Course> courses = await _courseRepo!.getCourses();
     final Map<int, String> courseNames = {
       for (final Course course in courses)
@@ -138,6 +140,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
       meters: meters,
       busWeek: busWeek,
       dueTasks: dueTasks,
+      nextDue: nextDue,
       courseNames: courseNames,
       extras: extras,
     );
@@ -407,6 +410,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
           for (final ScheduledClass scheduledClass in summary.schedule.classes)
             _buildClassCard(context, scheduledClass, summary.now),
         const SectionHeader(title: 'Due in the next 3 days'),
+        if (summary.nextDue != null) _buildNextDue(context, summary),
         if (summary.dueTasks.isEmpty)
           _buildQuietCard(
             context,
@@ -550,6 +554,27 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
             child: Text(text, style: TextStyle(color: foreground)),
           ),
         ],
+      ),
+    );
+  }
+
+  /// "Next due in 5 days · Assignment 3 · Wed 23 Dec", above the due list.
+  Widget _buildNextDue(BuildContext context, _TodaySummary summary) {
+    final ColorScheme colors = Theme.of(context).colorScheme;
+    final Task task = summary.nextDue!;
+    final DateTime due = DateTime.parse(task.dueAt);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: _buildInfoPill(
+          icon: Icons.upcoming_outlined,
+          text:
+              '${nextDueLabel(due, summary.now)} · ${task.title} · '
+              '${DateFormat('EEE d MMM').format(due)}',
+          background: colors.primaryContainer,
+          foreground: colors.onPrimaryContainer,
+        ),
       ),
     );
   }
@@ -974,6 +999,9 @@ class _TodaySummary {
   final List<CourseAttendance> meters;
   final List<BusDayPlan> busWeek;
   final List<Task> dueTasks;
+
+  /// The next unfinished task, or null when nothing is due.
+  final Task? nextDue;
   final Map<int, String> courseNames;
 
   const _TodaySummary({
@@ -982,6 +1010,7 @@ class _TodaySummary {
     required this.meters,
     required this.busWeek,
     required this.dueTasks,
+    this.nextDue,
     required this.courseNames,
     this.extras = const _TodayExtras(),
   });
