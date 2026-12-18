@@ -3,6 +3,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' show Color;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -34,6 +35,9 @@ class NotificationService {
   static const int _attendancePromptEndId = 6000000;
   static const int _busIdStart = 6000000;
   static const int _busIdEnd = 7000000;
+
+  /// UniYaar indigo (#4F46E5), the same as the app's theme seed colour.
+  static const Color _notificationColor = Color(0xFF4F46E5);
   static const String _classChannelId = 'class_reminders';
   static const String _classChannelName = 'Class reminders';
   static const String _attendanceChannelId = 'attendance_prompts';
@@ -72,7 +76,7 @@ class NotificationService {
 
     final bool? initialized = await _plugin.initialize(
       settings: const InitializationSettings(
-        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+        android: AndroidInitializationSettings('ic_stat_uniyaar'),
       ),
       onDidReceiveNotificationResponse: handleAttendanceNotificationResponse,
       onDidReceiveBackgroundNotificationResponse:
@@ -260,6 +264,8 @@ class NotificationService {
             channelDescription: 'Reminders before scheduled classes.',
             importance: Importance.defaultImportance,
             priority: Priority.defaultPriority,
+            // UniYaar indigo behind the white notification icon.
+            color: _notificationColor,
           ),
         ),
         androidScheduleMode: plan.useExactAlarm
@@ -284,6 +290,8 @@ class NotificationService {
             channelDescription: 'Questions after scheduled classes.',
             importance: Importance.defaultImportance,
             priority: Priority.defaultPriority,
+            // UniYaar indigo behind the white notification icon.
+            color: _notificationColor,
             actions: [
               AndroidNotificationAction(
                 'present',
@@ -333,6 +341,8 @@ class NotificationService {
             channelDescription: 'Reminders before tasks and deadlines.',
             importance: Importance.defaultImportance,
             priority: Priority.defaultPriority,
+            // UniYaar indigo behind the white notification icon.
+            color: _notificationColor,
           ),
         ),
         androidScheduleMode: plan.useExactAlarm
@@ -369,6 +379,8 @@ class NotificationService {
             channelDescription: 'Reminders before your bus departs.',
             importance: Importance.defaultImportance,
             priority: Priority.defaultPriority,
+            // UniYaar indigo behind the white notification icon.
+            color: _notificationColor,
           ),
         ),
         androidScheduleMode: busScheduleMode,

@@ -240,7 +240,6 @@ class _GradesScreenState extends State<GradesScreen> {
         children: [
           const SizedBox(height: 80),
           const EmptyState(
-            icon: Icons.grade_outlined,
             title: 'No courses yet',
             message: 'Add courses and marks to see your GPA and CGPA.',
           ),

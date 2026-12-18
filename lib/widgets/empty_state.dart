@@ -1,19 +1,15 @@
-// A centred icon + title + message, shown when a screen has no data yet.
-// Used by every list screen (SPEC §8 widgets).
+// The UniYaar mascot + title + message, centred, shown when a screen has no
+// data yet. Used by every list screen (SPEC §8 widgets).
 
 import 'package:material_ui/material_ui.dart';
 
+import 'app_logo.dart';
+
 class EmptyState extends StatelessWidget {
-  final IconData icon;
   final String title;
   final String message;
 
-  const EmptyState({
-    super.key,
-    required this.icon,
-    required this.title,
-    required this.message,
-  });
+  const EmptyState({super.key, required this.title, required this.message});
 
   @override
   Widget build(BuildContext context) {
@@ -24,11 +20,20 @@ class EmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 56, color: theme.colorScheme.primary),
+            // The text below explains the screen, so screen readers skip it.
+            const AppLogo.mascot(height: 96, readByScreenReader: false),
             const SizedBox(height: 16),
-            Text(title, style: theme.textTheme.titleLarge, textAlign: TextAlign.center),
+            Text(
+              title,
+              style: theme.textTheme.titleLarge,
+              textAlign: TextAlign.center,
+            ),
             const SizedBox(height: 8),
-            Text(message, style: theme.textTheme.bodyMedium, textAlign: TextAlign.center),
+            Text(
+              message,
+              style: theme.textTheme.bodyMedium,
+              textAlign: TextAlign.center,
+            ),
           ],
         ),
       ),

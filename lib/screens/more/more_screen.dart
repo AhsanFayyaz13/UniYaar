@@ -5,6 +5,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../utils/constants.dart';
+import '../../widgets/app_logo.dart';
 import '../../widgets/section_header.dart';
 import '../bus/bus_screen.dart';
 import '../classroom/classroom_screen.dart';
@@ -85,33 +86,20 @@ class MoreScreen extends StatelessWidget {
     );
   }
 
-  /// App name and tagline at the top of More.
+  /// The UniYaar logo and tagline at the top of More.
   Widget _buildAppHeader(ThemeData theme) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          CircleAvatar(
-            radius: 24,
-            backgroundColor: theme.colorScheme.primaryContainer,
-            child: Icon(
-              Icons.school,
-              color: theme.colorScheme.onPrimaryContainer,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(appName, style: theme.textTheme.titleLarge),
-                Text(
-                  appTagline,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
+          // The logo already shows the name "UniYaar".
+          const AppLogo.wordmark(height: 40),
+          const SizedBox(height: 8),
+          Text(
+            appTagline,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
         ],

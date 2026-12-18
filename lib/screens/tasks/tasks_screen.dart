@@ -265,11 +265,7 @@ class _TasksScreenState extends State<TasksScreen> {
                     physics: const AlwaysScrollableScrollPhysics(),
                     children: [
                       const SizedBox(height: 40),
-                      EmptyState(
-                        icon: Icons.task_alt,
-                        title: emptyTitle,
-                        message: emptyMessage,
-                      ),
+                      EmptyState(title: emptyTitle, message: emptyMessage),
                     ],
                   )
                 : ListView.builder(

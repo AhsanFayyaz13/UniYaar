@@ -147,7 +147,6 @@ class _CoursesScreenState extends State<CoursesScreen> {
       children: [
         const SizedBox(height: 80),
         EmptyState(
-          icon: _showArchived ? Icons.archive_outlined : Icons.school_outlined,
           title: _showArchived ? 'No archived courses' : 'No courses yet',
           message: _showArchived
               ? 'Courses you archive will show here.'

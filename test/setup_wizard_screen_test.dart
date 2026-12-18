@@ -76,6 +76,9 @@ void main() {
     await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();
 
+    // The mascot sits above the form, so scroll the end date into view.
+    await tester.ensureVisible(find.byType(TextFormField).at(2));
+    await tester.pumpAndSettle();
     await tester.tap(find.byType(TextFormField).at(2));
     await tester.pumpAndSettle();
     await tester.tap(find.text('OK'));

@@ -11,6 +11,7 @@ import '../../services/classroom_sync_coordinator.dart';
 import '../../services/notification_service.dart';
 import '../../utils/constants.dart';
 import '../../utils/theme.dart';
+import '../../widgets/app_logo.dart';
 import '../../widgets/classroom_connection_card.dart';
 import '../../widgets/student_profile_fields.dart';
 
@@ -198,6 +199,9 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // The UniYaar mascot welcomes the student on the first page.
+          const Center(child: AppLogo.mascot(height: 140)),
+          const SizedBox(height: 16),
           Text(
             'Semester details',
             style: Theme.of(context).textTheme.headlineSmall,
