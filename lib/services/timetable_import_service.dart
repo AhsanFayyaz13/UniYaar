@@ -1,12 +1,12 @@
 // Picks import files and converts workbook sheets to parser-ready grids.
 
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:excel_community/excel_community.dart';
 import 'package:file_picker/file_picker.dart';
 
 import '../logic/bus_import_parser.dart';
+import '../logic/csv_reader.dart';
 import '../logic/exam_sheet_parser.dart';
 import '../logic/timetable_parser.dart';
 
@@ -73,26 +73,31 @@ class TimetableImportService {
     required List<int> bytes,
   }) {
     final List<ParsedTimetableSheet> candidates = [];
-    final List<String> rejectedSheets = [];
     for (final ImportGridSheet sheet in readGrids(
       fileName: fileName,
       bytes: bytes,
     )) {
       try {
-        candidates.add(
-          ParsedTimetableSheet(
-            name: sheet.name,
-            rows: sheet.rows,
-            result: parseTimetableSheet(sheet.rows),
-          ),
-        );
-      } on FormatException catch (error) {
-        rejectedSheets.add('${sheet.name}: ${error.message}');
+        final TimetableParseResult result = parseTimetableSheet(sheet.rows);
+        // A sheet with no classes isn't a timetable (e.g. the exam date
+        // sheet picked by mistake), so don't show its cells as problems.
+        if (result.sessions.isNotEmpty) {
+          candidates.add(
+            ParsedTimetableSheet(
+              name: sheet.name,
+              rows: sheet.rows,
+              result: result,
+            ),
+          );
+        }
+      } on FormatException {
+        // This sheet isn't in this format (e.g. a notes sheet); try the next.
       }
     }
     if (candidates.isEmpty) {
       throw FormatException(
-        'No timetable layout was recognized. ${rejectedSheets.join('; ')}',
+        "This file doesn't look like a class timetable. If it's an exam "
+        'date sheet, choose Exam date sheet instead.',
       );
     }
     candidates.sort(
@@ -109,7 +114,6 @@ class TimetableImportService {
     required List<int> bytes,
   }) {
     final List<ParsedExamSheet> candidates = [];
-    final List<String> rejectedSheets = [];
     for (final ImportGridSheet sheet in readGrids(
       fileName: fileName,
       bytes: bytes,
@@ -119,13 +123,14 @@ class TimetableImportService {
         if (result.exams.isNotEmpty) {
           candidates.add(ParsedExamSheet(name: sheet.name, result: result));
         }
-      } on FormatException catch (error) {
-        rejectedSheets.add('${sheet.name}: ${error.message}');
+      } on FormatException {
+        // This sheet isn't in this format (e.g. a notes sheet); try the next.
       }
     }
     if (candidates.isEmpty) {
       throw FormatException(
-        'No exam date sheet was recognized. ${rejectedSheets.join('; ')}',
+        "This file doesn't look like an exam date sheet. It needs Date, "
+        'Course and Batch columns.',
       );
     }
     candidates.sort(
@@ -141,7 +146,6 @@ class TimetableImportService {
     required List<int> bytes,
   }) {
     final List<ParsedBusSheet> candidates = [];
-    final List<String> rejectedSheets = [];
     for (final ImportGridSheet sheet in readGrids(
       fileName: fileName,
       bytes: bytes,
@@ -151,13 +155,14 @@ class TimetableImportService {
         if (result.departures.isNotEmpty) {
           candidates.add(ParsedBusSheet(name: sheet.name, result: result));
         }
-      } on FormatException catch (error) {
-        rejectedSheets.add('${sheet.name}: ${error.message}');
+      } on FormatException {
+        // This sheet isn't in this format (e.g. a notes sheet); try the next.
       }
     }
     if (candidates.isEmpty) {
       throw FormatException(
-        'No bus list was recognized. ${rejectedSheets.join('; ')}',
+        "This file doesn't look like a bus list. It needs Route, "
+        'Direction, Stop, Time and Days columns.',
       );
     }
     candidates.sort(
@@ -178,14 +183,30 @@ class TimetableImportService {
     final String extension = _extension(fileName);
     if (extension == 'csv') {
       return [
-        ImportGridSheet(name: fileName, rows: _parseCsv(utf8.decode(bytes))),
+        ImportGridSheet(name: fileName, rows: parseCsv(decodeCsvBytes(bytes))),
       ];
     }
     if (extension != 'xlsx' && extension != 'xls') {
-      throw FormatException('Unsupported import file: $fileName');
+      throw const FormatException('Choose an Excel (.xlsx) or CSV file.');
+    }
+    // Old Excel files (.xls, 1997–2003) start with these bytes. The Excel
+    // package can only read the newer .xlsx format.
+    if (_isOldExcelFile(bytes)) {
+      throw const FormatException(
+        "Old .xls files can't be read. Open it in Excel or Google Sheets, "
+        'save it as .xlsx, and import that file.',
+      );
     }
 
-    final Excel workbook = Excel.decodeBytes(bytes);
+    final Excel workbook;
+    try {
+      workbook = Excel.decodeBytes(bytes);
+    } catch (error) {
+      throw const FormatException(
+        "This file couldn't be opened as an Excel workbook. Open it in Excel "
+        'or Google Sheets and save it again as .xlsx.',
+      );
+    }
     return [
       for (final MapEntry<String, Sheet> entry in workbook.tables.entries)
         ImportGridSheet(
@@ -200,6 +221,16 @@ class TimetableImportService {
 String _extension(String fileName) {
   final int dot = fileName.lastIndexOf('.');
   return dot < 0 ? '' : fileName.substring(dot + 1).toLowerCase();
+}
+
+/// True for the old binary Excel format (.xls), which starts with the
+/// bytes D0 CF 11 E0. A .xlsx file starts with "PK" (it is a zip file).
+bool _isOldExcelFile(List<int> bytes) {
+  return bytes.length >= 4 &&
+      bytes[0] == 0xD0 &&
+      bytes[1] == 0xCF &&
+      bytes[2] == 0x11 &&
+      bytes[3] == 0xE0;
 }
 
 /// Scores a candidate by class rows first, then available batch choices.
@@ -240,61 +271,4 @@ String? _cellText(Data? cell) {
   final String text = value.write(cell?.cellStyle?.numberFormat);
   final String normalized = text.replaceAll(RegExp(r'\s+'), ' ').trim();
   return normalized.isEmpty ? null : normalized;
-}
-
-/// Splits quoted CSV fields and reports malformed unterminated quoted cells.
-List<List<String?>> _parseCsv(String source) {
-  final String text = source.replaceFirst('\uFEFF', '');
-  final List<List<String?>> rows = [];
-  final List<String?> row = [];
-  final StringBuffer field = StringBuffer();
-  bool quoted = false;
-
-  void finishField() {
-    final String value = field.toString().trim();
-    row.add(value.isEmpty ? null : value);
-    field.clear();
-  }
-
-  void finishRow() {
-    finishField();
-    if (row.any((String? value) => value != null)) {
-      rows.add(List<String?>.from(row));
-    }
-    row.clear();
-  }
-
-  for (int index = 0; index < text.length; index++) {
-    final String character = text[index];
-    if (character == '"') {
-      if (quoted && index + 1 < text.length && text[index + 1] == '"') {
-        field.write('"');
-        index++;
-      } else {
-        quoted = !quoted;
-      }
-      continue;
-    }
-    if (!quoted && character == ',') {
-      finishField();
-      continue;
-    }
-    if (!quoted && (character == '\n' || character == '\r')) {
-      finishRow();
-      if (character == '\r' &&
-          index + 1 < text.length &&
-          text[index + 1] == '\n') {
-        index++;
-      }
-      continue;
-    }
-    field.write(character);
-  }
-  if (quoted) {
-    throw const FormatException('CSV contains an unterminated quoted cell.');
-  }
-  if (field.isNotEmpty || row.isNotEmpty) {
-    finishRow();
-  }
-  return rows;
 }
