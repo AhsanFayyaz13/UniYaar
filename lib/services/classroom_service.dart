@@ -1,4 +1,9 @@
 // Authenticates on request and reads active Classroom courses (SPEC §6.9).
+// The only file that uses Google packages. It also turns errors into
+// friendly messages for the Classroom screen, Today and Tasks.
+
+import 'dart:async';
+import 'dart:io';
 
 import 'package:extension_google_sign_in_as_googleapis_auth/extension_google_sign_in_as_googleapis_auth.dart';
 import 'package:googleapis/classroom/v1.dart' as classroom_api;
@@ -10,6 +15,88 @@ import '../models/classroom_course_work_data.dart';
 import '../models/classroom_link.dart';
 import '../models/classroom_submission_data.dart';
 import '../models/task.dart';
+
+/// SPEC §12 "Classroom blocked" notice, word for word.
+const String classroomBlockedNotice =
+    "Your university hasn't allowed this app to read Google Classroom. You can "
+    'still add tasks by hand, or ask your IT department to allow it.';
+
+/// What went wrong with a Classroom action, in terms the student understands.
+enum ClassroomProblem {
+  notConfigured,
+  cancelled,
+  blocked,
+  signInExpired,
+  offline,
+  other,
+}
+
+/// Thrown when the build has no Google client ID (SPEC §10 not done).
+class ClassroomNotConfiguredException implements Exception {
+  const ClassroomNotConfiguredException();
+
+  @override
+  String toString() => 'Google Classroom is not configured for this build.';
+}
+
+/// Sorts an error from Google sign-in or the Classroom API into a problem.
+///
+/// Example: an HTTP 403 from Classroom → blocked; 401 → signInExpired;
+/// no internet → offline; the student closing the sign-in → cancelled.
+ClassroomProblem classroomProblemFor(Object error) {
+  if (error is ClassroomNotConfiguredException) {
+    return ClassroomProblem.notConfigured;
+  }
+  if (error is GoogleSignInException) {
+    if (error.code == GoogleSignInExceptionCode.canceled ||
+        error.code == GoogleSignInExceptionCode.interrupted) {
+      return ClassroomProblem.cancelled;
+    }
+    if (error.code == GoogleSignInExceptionCode.clientConfigurationError ||
+        error.code == GoogleSignInExceptionCode.providerConfigurationError) {
+      return ClassroomProblem.notConfigured;
+    }
+    return ClassroomProblem.other;
+  }
+  if (error is classroom_api.DetailedApiRequestError) {
+    if (error.status == 401) {
+      return ClassroomProblem.signInExpired;
+    }
+    if (error.status == 403) {
+      return ClassroomProblem.blocked;
+    }
+    return ClassroomProblem.other;
+  }
+  if (error is SocketException || error is TimeoutException) {
+    return ClassroomProblem.offline;
+  }
+  // http's ClientException (no internet) isn't a direct dependency, so check
+  // its name instead of importing it.
+  if (error.runtimeType.toString() == 'ClientException') {
+    return ClassroomProblem.offline;
+  }
+  return ClassroomProblem.other;
+}
+
+/// The message shown to the student for each problem.
+String classroomProblemMessage(ClassroomProblem problem) {
+  switch (problem) {
+    case ClassroomProblem.notConfigured:
+      return "Google Classroom isn't set up in this version of UniYaar. "
+          'You can still add tasks by hand.';
+    case ClassroomProblem.cancelled:
+      return 'Google sign-in was cancelled.';
+    case ClassroomProblem.blocked:
+      return classroomBlockedNotice;
+    case ClassroomProblem.signInExpired:
+      return 'Your Google sign-in has expired. Tap Reconnect Classroom.';
+    case ClassroomProblem.offline:
+      return "You're offline. Your saved tasks are kept, and UniYaar will "
+          "sync when you're back online.";
+    case ClassroomProblem.other:
+      return "Classroom sync didn't work. Your saved courses and tasks were kept.";
+  }
+}
 
 class ClassroomSyncResult {
   final String email;
@@ -84,7 +171,14 @@ class ClassroomService {
     );
   }
 
+  /// True when this build has a Google client ID, so Connect can work.
+  bool get isConfigured {
+    final String? serverClientId = _serverClientId?.trim();
+    return serverClientId != null && serverClientId.isNotEmpty;
+  }
+
   /// Attempts a non-interactive sync for an already-authorized Google account.
+  /// Returns null when the student has to sign in again.
   Future<ClassroomSyncResult?> syncIfAuthorized(
     List<ClassroomLink> links, {
     DateTime? now,
@@ -315,10 +409,8 @@ class ClassroomService {
   Future<void> _ensureInitialized() async {
     final String? serverClientId = _serverClientId?.trim();
     if (serverClientId == null || serverClientId.isEmpty) {
-      throw StateError(
-        'Google Classroom is not configured for this build. '
-        'Set GOOGLE_SERVER_CLIENT_ID after completing SPEC §10.',
-      );
+      // Set GOOGLE_SERVER_CLIENT_ID with --dart-define after SPEC §10.
+      throw const ClassroomNotConfiguredException();
     }
 
     final Future<void> initialization = _initialization ??= _googleSignIn

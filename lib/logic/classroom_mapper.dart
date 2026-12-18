@@ -9,17 +9,15 @@ import '../models/task.dart';
 import '../utils/constants.dart';
 
 /// Maps course summaries to unlinked local rows.
+/// A class with no ID or name is skipped, so one bad item can't stop the sync.
 /// Example: id `c1`, name `PDC` becomes an unignored link with no app course yet.
 List<ClassroomLink> mapClassroomCourses(List<ClassroomCourseData> courses) {
   final List<ClassroomLink> links = [];
   for (final ClassroomCourseData course in courses) {
     final String? id = course.id?.trim();
     final String? name = course.name?.trim();
-    if (id == null || id.isEmpty) {
-      throw const FormatException('A Classroom course is missing its ID.');
-    }
-    if (name == null || name.isEmpty) {
-      throw const FormatException('A Classroom course is missing its name.');
+    if (id == null || id.isEmpty || name == null || name.isEmpty) {
+      continue;
     }
     final String? section = course.section?.trim();
     links.add(
@@ -34,6 +32,7 @@ List<ClassroomLink> mapClassroomCourses(List<ClassroomCourseData> courses) {
 }
 
 /// Maps due coursework to local tasks and submission states to completion.
+/// Work without a due date, ID or title, or with an impossible date, is skipped.
 /// Example: a returned assignment is created as a completed Classroom task.
 List<Task> mapClassroomTasks({
   required int courseId,
@@ -59,12 +58,13 @@ List<Task> mapClassroomTasks({
     final String? id = item.id?.trim();
     final String? title = item.title?.trim();
     if (id == null || id.isEmpty || title == null || title.isEmpty) {
-      throw const FormatException(
-        'Classroom coursework with a due date is missing its ID or title.',
-      );
+      continue;
     }
 
-    final DateTime dueDate = _classroomDueDate(item);
+    final DateTime? dueDate = _classroomDueDate(item);
+    if (dueDate == null) {
+      continue;
+    }
     final String state = statesByCourseWorkId[id] ?? '';
     final bool done = state == 'TURNED_IN' || state == 'RETURNED';
     tasks.add(
@@ -103,8 +103,9 @@ int? bestClassroomCourseMatch(ClassroomLink link, List<Course> courses) {
 }
 
 /// Converts Classroom UTC dates to local time and uses 23:59 without a time.
+/// Returns null for an impossible date such as 31 February.
 /// Example: a date-only due date uses local 23:59 as specified in §6.9.
-DateTime _classroomDueDate(ClassroomCourseWorkData item) {
+DateTime? _classroomDueDate(ClassroomCourseWorkData item) {
   final int year = item.dueYear!;
   final int month = item.dueMonth!;
   final int day = item.dueDay!;
@@ -120,7 +121,7 @@ DateTime _classroomDueDate(ClassroomCourseWorkData item) {
       dueUtc.day != day ||
       dueUtc.hour != hour ||
       dueUtc.minute != minute) {
-    throw const FormatException('Classroom returned an invalid due date.');
+    return null;
   }
   return dueUtc.toLocal();
 }

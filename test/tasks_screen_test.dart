@@ -1,4 +1,5 @@
-// Tests task visibility, Classroom filtering and linked course labels.
+// Tests task visibility, Classroom filtering, linked course labels, the
+// "New from Classroom" badge, ticking tasks off and adding a task (US-11–US-13).
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -16,6 +17,8 @@ import 'package:uniyaar/repositories/task_repo.dart';
 import 'package:uniyaar/repositories/timetable_editor_repo.dart';
 import 'package:uniyaar/repositories/timetable_repo.dart';
 import 'package:uniyaar/screens/tasks/tasks_screen.dart';
+import 'package:uniyaar/services/notification_service.dart'
+    show NotificationService;
 import 'package:uniyaar/services/bus_schedule_service.dart';
 import 'package:uniyaar/services/classroom_service.dart';
 import 'package:uniyaar/services/classroom_sync_coordinator.dart';
@@ -82,6 +85,7 @@ void main() {
           Provider<CourseRepo>.value(value: courseRepo),
           Provider<SettingsRepo>.value(value: settingsRepo),
           Provider<ClassroomSyncCoordinator>.value(value: syncCoordinator),
+          Provider<NotificationService>.value(value: notificationService),
         ],
         child: const MaterialApp(home: TasksScreen()),
       ),
@@ -89,8 +93,16 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('MAD Assignment'), findsOneWidget);
-    expect(find.textContaining('MAD · assignment'), findsOneWidget);
+    expect(find.textContaining('MAD · Assignment'), findsOneWidget);
     expect(find.text('Manual presentation'), findsOneWidget);
+    // work-1 arrived in the last sync, so it is flagged once.
+    expect(find.text('New from Classroom'), findsOneWidget);
+
+    // A manual task can be ticked off; Classroom tasks have no checkbox.
+    expect(find.byType(Checkbox), findsOneWidget);
+    await tester.tap(find.byType(Checkbox));
+    await tester.pumpAndSettle();
+    expect(taskRepo.doneIds, [2]);
 
     await tester.tap(find.text('Classroom only'));
     await tester.pumpAndSettle();
@@ -101,11 +113,72 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Submitted quiz'), findsOneWidget);
   });
+
+  testWidgets('Add task saves a manual task', (WidgetTester tester) async {
+    final _MemoryTaskRepo taskRepo = _MemoryTaskRepo(upcoming: [], done: []);
+    await _pumpTasks(tester, taskRepo);
+
+    await tester.tap(find.text('Add task'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('taskTitle')),
+      'MAD presentation',
+    );
+    await tester.tap(find.byTooltip('Save task'));
+    await tester.pumpAndSettle();
+
+    expect(taskRepo.saved.single.title, 'MAD presentation');
+    expect(taskRepo.saved.single.source, 'manual');
+  });
+
+  testWidgets('A task needs a title', (WidgetTester tester) async {
+    final _MemoryTaskRepo taskRepo = _MemoryTaskRepo(upcoming: [], done: []);
+    await _pumpTasks(tester, taskRepo);
+
+    await tester.tap(find.text('Add task'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Save task'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Enter a title.'), findsOneWidget);
+    expect(taskRepo.saved, isEmpty);
+  });
+}
+
+Future<void> _pumpTasks(WidgetTester tester, _MemoryTaskRepo taskRepo) async {
+  final _MemorySettingsRepo settingsRepo = _MemorySettingsRepo();
+  final _MemoryCourseRepo courseRepo = _MemoryCourseRepo(const []);
+  final _FakeNotificationService notificationService = _FakeNotificationService(
+    settingsRepo,
+  );
+  await tester.pumpWidget(
+    MultiProvider(
+      providers: [
+        Provider<TaskRepo>.value(value: taskRepo),
+        Provider<CourseRepo>.value(value: courseRepo),
+        Provider<SettingsRepo>.value(value: settingsRepo),
+        Provider<ClassroomSyncCoordinator>.value(
+          value: _FakeClassroomSyncCoordinator(
+            settingsRepo: settingsRepo,
+            courseRepo: courseRepo,
+            taskRepo: taskRepo,
+            notificationService: notificationService,
+          ),
+        ),
+        Provider<NotificationService>.value(value: notificationService),
+      ],
+      child: const MaterialApp(home: TasksScreen()),
+    ),
+  );
+  await tester.pumpAndSettle();
 }
 
 class _MemoryTaskRepo extends TaskRepo {
   final List<Task> upcoming;
   final List<Task> done;
+  final List<int> doneIds = [];
+  final List<Task> saved = [];
+  Set<String> newIds = {'work-1'};
 
   _MemoryTaskRepo({required this.upcoming, required this.done});
 
@@ -114,6 +187,24 @@ class _MemoryTaskRepo extends TaskRepo {
     required bool done,
     bool includeHidden = false,
   }) async => done ? this.done : upcoming;
+
+  @override
+  Future<Set<String>> takeNewClassroomTaskIds() async {
+    final Set<String> ids = newIds;
+    newIds = {};
+    return ids;
+  }
+
+  @override
+  Future<void> setDone(int id, bool done) async {
+    doneIds.add(id);
+  }
+
+  @override
+  Future<int> saveTask(Task task) async {
+    saved.add(task);
+    return 99;
+  }
 }
 
 class _MemorySettingsRepo extends SettingsRepo {
@@ -150,6 +241,9 @@ class _FakeNotificationService extends NotificationService {
           attendanceRepo: AttendanceRepo(settingsRepo: settingsRepo),
         ),
       );
+
+  @override
+  Future<void> rescheduleAll({DateTime? now}) async {}
 }
 
 class _FakeClassroomSyncCoordinator extends ClassroomSyncCoordinator {

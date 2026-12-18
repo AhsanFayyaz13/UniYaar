@@ -30,19 +30,14 @@ void main() {
     expect(links.last.classroomSection, isNull);
   });
 
-  test('Rejects a course with no usable ID or name', () {
-    expect(
-      () => mapClassroomCourses([
-        const ClassroomCourseData(id: ' ', name: 'PDC'),
-      ]),
-      throwsFormatException,
-    );
-    expect(
-      () => mapClassroomCourses([
-        const ClassroomCourseData(id: 'course-1', name: ''),
-      ]),
-      throwsFormatException,
-    );
+  test('Skips a course with no usable ID or name and keeps the rest', () {
+    final links = mapClassroomCourses([
+      const ClassroomCourseData(id: ' ', name: 'PDC'),
+      const ClassroomCourseData(id: 'course-1', name: ''),
+      const ClassroomCourseData(id: 'course-2', name: 'MAD'),
+    ]);
+    expect(links.length, 1);
+    expect(links.single.classroomName, 'MAD');
   });
 
   test('Maps due time, kind, link and submitted status to a local task', () {
@@ -158,9 +153,9 @@ void main() {
     );
   });
 
-  test('Requires IDs and titles for coursework that has a due date', () {
+  test('Skips coursework with a due date but no ID', () {
     expect(
-      () => mapClassroomTasks(
+      mapClassroomTasks(
         courseId: 1,
         courseWork: const [
           ClassroomCourseWorkData(
@@ -177,7 +172,7 @@ void main() {
         ],
         submissions: const [],
       ),
-      throwsFormatException,
+      isEmpty,
     );
   });
 }

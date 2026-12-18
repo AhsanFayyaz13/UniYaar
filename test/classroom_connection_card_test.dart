@@ -108,7 +108,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.textContaining('Saved courses and tasks were kept.'),
+      find.textContaining('saved courses and tasks were kept.'),
       findsOneWidget,
     );
     expect(settingsRepo.values[SettingsKeys.classroomConnected], isNull);
@@ -173,6 +173,9 @@ class _FakeClassroomSyncCoordinator extends ClassroomSyncCoordinator {
          taskRepo: TaskRepo(),
          notificationService: _notificationService(settingsRepo),
        );
+
+  @override
+  bool get isConfigured => true;
 
   @override
   Future<void> connect() async {
