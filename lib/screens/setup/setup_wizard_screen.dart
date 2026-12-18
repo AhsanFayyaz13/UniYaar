@@ -12,6 +12,7 @@ import '../../services/notification_service.dart';
 import '../../utils/constants.dart';
 import '../../utils/theme.dart';
 import '../../widgets/classroom_connection_card.dart';
+import '../../widgets/student_profile_fields.dart';
 
 class SetupFollowUp {
   final bool addManualCourses;
@@ -47,6 +48,7 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
   final TextEditingController _semesterStartController =
       TextEditingController();
   final TextEditingController _semesterEndController = TextEditingController();
+  final StudentProfileControllers _profile = StudentProfileControllers();
 
   int _currentStep = 0;
   double _attendanceRule = 0.75;
@@ -64,6 +66,7 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
     _semesterNameController.dispose();
     _semesterStartController.dispose();
     _semesterEndController.dispose();
+    _profile.dispose();
     super.dispose();
   }
 
@@ -98,7 +101,7 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
     });
   }
 
-  Future<void> _saveSetup() {
+  Future<void> _saveSetup() async {
     final List<GradePresetRow>? scale = switch (_rulesPreset) {
       presetIiui => iiuiGradeScale,
       presetHec => hecGradeScale,
@@ -108,7 +111,7 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
         ? DateFormat('yyyy-MM-dd').format(DateTime.now())
         : null;
 
-    return widget.settingsRepo.saveInitialSetup(
+    await widget.settingsRepo.saveInitialSetup(
       semesterName: _semesterNameController.text.trim(),
       semesterStart: _semesterStartController.text,
       semesterEnd: _semesterEndController.text,
@@ -119,6 +122,8 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
       gradeScale: scale,
       autoPresentSince: autoPresentSince,
     );
+    // The optional profile (no account; it stays on this phone).
+    await widget.settingsRepo.saveSettings(_profile.toSettings());
   }
 
   void _back() {
@@ -256,6 +261,12 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
               return null;
             },
           ),
+          const SizedBox(height: 24),
+          Text(
+            'About you (optional)',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          StudentProfileFields(controllers: _profile),
         ],
       ),
     );

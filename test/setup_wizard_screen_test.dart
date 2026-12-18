@@ -262,6 +262,13 @@ class _FakeSettingsRepo extends SettingsRepo {
   }) async {
     setupSaved = true;
   }
+
+  Map<String, String> savedProfile = {};
+
+  @override
+  Future<void> saveSettings(Map<String, String> values) async {
+    savedProfile = values;
+  }
 }
 
 class _FakeNotificationService extends NotificationService {
