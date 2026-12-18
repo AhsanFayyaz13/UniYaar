@@ -1,5 +1,7 @@
 // Opens local storage and routes first launch to setup before the home shell.
 
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -7,7 +9,9 @@ import '../../db/app_database.dart';
 import '../../repositories/settings_repo.dart';
 import '../../services/notification_service.dart';
 import '../../utils/constants.dart';
+import '../courses/courses_screen.dart';
 import '../home_shell.dart';
+import '../timetable/timetable_import_screen.dart';
 import 'setup_wizard_screen.dart';
 
 class AppStartupGate extends StatefulWidget {
@@ -41,6 +45,47 @@ class _AppStartupGateState extends State<AppStartupGate> {
     setState(() {
       _setupStatus = _loadSetupStatus(settingsRepo);
     });
+  }
+
+  void _completeSetup(SetupFollowUp followUp) {
+    setState(() {
+      _setupStatus = Future<bool>.value(true);
+    });
+    unawaited(_openSelectedSetupFlows(followUp));
+  }
+
+  Future<void> _openSelectedSetupFlows(SetupFollowUp followUp) async {
+    if (followUp.addManualCourses) {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (BuildContext context) => const CoursesScreen(),
+        ),
+      );
+    }
+    if (!mounted) {
+      return;
+    }
+    if (followUp.importTimetable) {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (BuildContext context) => const TimetableImportScreen(
+            initialMode: TimetableImportMode.timetable,
+          ),
+        ),
+      );
+    }
+    if (!mounted) {
+      return;
+    }
+    if (followUp.importExams) {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (BuildContext context) => const TimetableImportScreen(
+            initialMode: TimetableImportMode.exams,
+          ),
+        ),
+      );
+    }
   }
 
   @override
@@ -92,11 +137,7 @@ class _AppStartupGateState extends State<AppStartupGate> {
         return SetupWizardScreen(
           settingsRepo: settingsRepo,
           notificationService: notificationService,
-          onComplete: () {
-            setState(() {
-              _setupStatus = Future<bool>.value(true);
-            });
-          },
+          onComplete: _completeSetup,
         );
       },
     );

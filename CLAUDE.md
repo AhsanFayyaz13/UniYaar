@@ -68,5 +68,5 @@ Screen → Provider → Repository → SQLite. External sources (Excel, Classroo
 ## Commands
 - `flutter pub get` / `flutter pub add <package>`
 - `flutter analyze` · `flutter test`
-- `flutter run`: I run this myself on a physical Android phone
+- `flutter run`: I run this myself on a physical Android phone. For Classroom, pass the Web OAuth client ID with `--dart-define=GOOGLE_SERVER_CLIENT_ID=YOUR_WEB_OAUTH_CLIENT_ID`.
 - `flutter build apk --release`: output at `build/app/outputs/flutter-apk/app-release.apk`. The release SHA-1 must also be added to the Android OAuth client (SPEC §10), or Google sign-in will fail in the release APK.

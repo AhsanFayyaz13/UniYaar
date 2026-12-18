@@ -9,8 +9,12 @@ import 'package:sqflite/sqflite.dart';
 import '../../db/app_database.dart';
 import '../../logic/schedule.dart';
 import '../../repositories/settings_repo.dart';
+import '../../repositories/classroom_repo.dart';
+import '../../repositories/course_repo.dart';
+import '../../services/classroom_sync_coordinator.dart';
 import '../../services/notification_service.dart';
 import '../../utils/constants.dart';
+import '../../widgets/classroom_connection_card.dart';
 import '../setup/app_startup_gate.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -311,12 +315,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onPressed: _saveReminderSettings,
           ),
         ]),
-        _section('More settings', const [
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(Icons.school_outlined),
-            title: Text('Google Classroom'),
-            subtitle: Text('Available when Classroom features are built.'),
+        _section('More settings', [
+          ClassroomConnectionCard(
+            syncCoordinator: context.read<ClassroomSyncCoordinator>(),
+            classroomRepo: context.read<ClassroomRepo>(),
+            courseRepo: context.read<CourseRepo>(),
+            settingsRepo: _settingsRepo!,
           ),
           ListTile(
             contentPadding: EdgeInsets.zero,

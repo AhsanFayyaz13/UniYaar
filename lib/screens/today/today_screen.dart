@@ -1,16 +1,24 @@
 // Today tab: today's date, semester week and scheduled classes (US-6).
 
+import 'dart:async';
+
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../logic/attendance.dart';
 import '../../logic/bus_schedule.dart';
 import '../../logic/semester.dart';
 import '../../models/attendance_record.dart';
+import '../../models/course.dart';
+import '../../models/task.dart';
 import '../../repositories/attendance_repo.dart';
+import '../../repositories/course_repo.dart';
+import '../../repositories/task_repo.dart';
 import '../../repositories/timetable_repo.dart';
 import '../../services/bus_schedule_service.dart';
+import '../../services/classroom_sync_coordinator.dart';
 import '../../services/notification_service.dart';
 import '../../utils/constants.dart';
 import '../../utils/theme.dart';
@@ -26,9 +34,14 @@ class TodayScreen extends StatefulWidget {
 class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
   TimetableRepo? _timetableRepo;
   AttendanceRepo? _attendanceRepo;
+  CourseRepo? _courseRepo;
+  TaskRepo? _taskRepo;
   BusScheduleService? _busScheduleService;
+  ClassroomSyncCoordinator? _classroomSyncCoordinator;
   NotificationService? _notificationService;
   Future<_TodaySummary>? _todaySummary;
+  bool _classroomSyncInProgress = false;
+  Object? _classroomSyncError;
 
   @override
   void initState() {
@@ -42,7 +55,13 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
     if (_todaySummary == null) {
       _timetableRepo = Provider.of<TimetableRepo>(context, listen: false);
       _attendanceRepo = Provider.of<AttendanceRepo>(context, listen: false);
+      _courseRepo = Provider.of<CourseRepo>(context, listen: false);
+      _taskRepo = Provider.of<TaskRepo>(context, listen: false);
       _busScheduleService = Provider.of<BusScheduleService>(
+        context,
+        listen: false,
+      );
+      _classroomSyncCoordinator = Provider.of<ClassroomSyncCoordinator>(
         context,
         listen: false,
       );
@@ -71,6 +90,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
 
   Future<_TodaySummary> _loadToday() async {
     final DateTime now = DateTime.now();
+    _startClassroomSync();
     final NotificationService notificationService = _notificationService!;
     final TimetableRepo timetableRepo = _timetableRepo!;
     final AttendanceRepo attendanceRepo = _attendanceRepo!;
@@ -81,12 +101,52 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
     final List<CourseAttendance> meters = await attendanceRepo
         .getCourseMeters();
     final List<BusDayPlan> busWeek = await _busScheduleService!.loadWeek(now);
+    final List<Task> dueTasks = await _taskRepo!.getDueWithin(
+      now,
+      now.add(const Duration(days: 3)),
+    );
+    final List<Course> courses = await _courseRepo!.getCourses();
+    final Map<int, String> courseNames = {
+      for (final Course course in courses)
+        if (course.id != null) course.id!: course.displayName,
+    };
     return _TodaySummary(
       now: now,
       schedule: schedule,
       meters: meters,
       busWeek: busWeek,
+      dueTasks: dueTasks,
+      courseNames: courseNames,
     );
+  }
+
+  void _startClassroomSync() {
+    if (_classroomSyncInProgress) {
+      return;
+    }
+    _classroomSyncInProgress = true;
+    _classroomSyncError = null;
+    unawaited(_syncClassroomIfDue());
+  }
+
+  Future<void> _syncClassroomIfDue() async {
+    try {
+      final bool synced = await _classroomSyncCoordinator!.syncIfDue();
+      if (synced && mounted) {
+        setState(() {
+          _todaySummary = _loadToday();
+        });
+      }
+    } catch (error) {
+      debugPrint('Automatic Classroom sync failed: $error');
+      if (mounted) {
+        setState(() {
+          _classroomSyncError = error;
+        });
+      }
+    } finally {
+      _classroomSyncInProgress = false;
+    }
   }
 
   void _refresh() {
@@ -202,6 +262,34 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
         _buildNextClassCard(context, nextClass, summary.now),
         const SizedBox(height: 20),
         BusScheduleCard(week: summary.busWeek, todayOnly: true),
+        if (_classroomSyncError != null) ...[
+          const SizedBox(height: 12),
+          const Card(
+            child: ListTile(
+              leading: Icon(Icons.cloud_off_outlined),
+              title: Text('Classroom could not sync'),
+              subtitle: Text(
+                'Your saved tasks are still available. Open Settings in More to reconnect or try again.',
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(height: 12),
+        Text(
+          'Due in the next 3 days',
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+        const SizedBox(height: 8),
+        if (summary.dueTasks.isEmpty)
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('No tasks due in the next 3 days.'),
+            ),
+          )
+        else
+          for (final Task task in summary.dueTasks)
+            _buildDueTaskCard(context, task, summary.courseNames),
         const SizedBox(height: 12),
         Text("Today's classes", style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 8),
@@ -224,6 +312,47 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
         ],
       ],
     );
+  }
+
+  Widget _buildDueTaskCard(
+    BuildContext context,
+    Task task,
+    Map<int, String> courseNames,
+  ) {
+    final String due = DateFormat('EEE, d MMM · HH:mm')
+        .format(DateTime.parse(task.dueAt));
+    final String? courseName = task.courseId == null
+        ? null
+        : courseNames[task.courseId];
+    final String subtitle = [?courseName, task.kind, due].join(' · ');
+    final bool fromClassroom = task.source == sourceClassroom;
+
+    return Card(
+      child: ListTile(
+        leading: Icon(
+          fromClassroom ? Icons.school_outlined : Icons.assignment_outlined,
+          semanticLabel: fromClassroom ? 'From Google Classroom' : 'Task',
+        ),
+        title: Text(task.title),
+        subtitle: Text(subtitle),
+        trailing: fromClassroom
+            ? const Text('Classroom', style: TextStyle(fontSize: 12))
+            : null,
+        onTap: task.link == null ? null : () => _openTaskLink(task),
+      ),
+    );
+  }
+
+  Future<void> _openTaskLink(Task task) async {
+    final String? link = task.link;
+    final Uri? uri = link == null ? null : Uri.tryParse(link);
+    if (uri == null || !await launchUrl(uri)) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Couldn't open this Classroom task.")),
+        );
+      }
+    }
   }
 
   ScheduledClass? _findNextClass(_TodaySummary summary) {
@@ -482,11 +611,15 @@ class _TodaySummary {
   final DaySchedule schedule;
   final List<CourseAttendance> meters;
   final List<BusDayPlan> busWeek;
+  final List<Task> dueTasks;
+  final Map<int, String> courseNames;
 
   const _TodaySummary({
     required this.now,
     required this.schedule,
     required this.meters,
     required this.busWeek,
+    required this.dueTasks,
+    required this.courseNames,
   });
 }
