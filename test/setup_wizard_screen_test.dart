@@ -1,4 +1,5 @@
-// Checks the first-run setup wizard starts with its first of six steps.
+// Checks the first-run setup wizard: it starts with About you (name required,
+// semester 1 to 10), suggests the semester name, then walks the other steps.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -23,7 +24,7 @@ import 'package:uniyaar/utils/constants.dart';
 import 'package:uniyaar/utils/theme.dart';
 
 void main() {
-  testWidgets('Setup wizard opens on semester details with six-step progress', (
+  testWidgets('Setup wizard opens on About you with seven-step progress', (
     WidgetTester tester,
   ) async {
     final SettingsRepo settingsRepo = SettingsRepo();
@@ -44,9 +45,72 @@ void main() {
       ),
     );
 
-    expect(find.text('Step 1 of 6'), findsOneWidget);
-    expect(find.text('Semester details'), findsOneWidget);
+    expect(find.text('Step 1 of 7'), findsOneWidget);
+    expect(find.text('Welcome to UniYaar'), findsOneWidget);
+    expect(find.text('Current semester'), findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
+
+    // The name is required before moving on.
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter your name.'), findsOneWidget);
+    expect(find.text('Step 1 of 7'), findsOneWidget);
+  });
+
+  testWidgets('About you is saved and the semester name is suggested', (
+    WidgetTester tester,
+  ) async {
+    final _FakeSettingsRepo settingsRepo = _FakeSettingsRepo();
+    final _FakeNotificationService notificationService =
+        _FakeNotificationService();
+    await tester.pumpWidget(
+      _withClassroomDependencies(
+        settingsRepo: settingsRepo,
+        notificationService: notificationService,
+        child: MaterialApp(
+          theme: buildAppTheme(),
+          home: SetupWizardScreen(
+            settingsRepo: settingsRepo,
+            notificationService: notificationService,
+            onComplete: (_) {},
+          ),
+        ),
+      ),
+    );
+
+    await tester.enterText(find.byKey(const Key('profileName')), 'Ahsan');
+    await tester.enterText(
+      find.descendant(
+        of: find.byKey(const Key('profileDegree')),
+        matching: find.byType(TextField),
+      ),
+      'BSCS',
+    );
+    await tester.ensureVisible(find.byKey(const Key('profileSemester7')));
+    await tester.tap(find.byKey(const Key('profileSemester7')));
+    await tester.pumpAndSettle();
+    await _continueFromProfile(tester);
+
+    expect(find.text('Semester details'), findsOneWidget);
+    final TextFormField nameField = tester.widget<TextFormField>(
+      find.byType(TextFormField).first,
+    );
+    expect(nameField.controller!.text, endsWith('· Semester 7'));
+
+    _enterValidSemester(tester);
+    for (int step = 0; step < 4; step++) {
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.text('Skip'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Finish setup'));
+    await tester.pumpAndSettle();
+
+    expect(settingsRepo.savedProfile[SettingsKeys.studentName], 'Ahsan');
+    expect(settingsRepo.savedProfile[SettingsKeys.studentDegree], 'BSCS');
+    expect(settingsRepo.savedProfile[SettingsKeys.studentSemester], '7');
+    expect(settingsRepo.savedProfile[SettingsKeys.studentPhoto], '');
   });
 
   testWidgets('Setup rejects a semester that ends on its start date', (
@@ -70,13 +134,13 @@ void main() {
       ),
     );
 
+    await _fillProfileAndContinue(tester);
     await tester.enterText(find.byType(TextFormField).first, 'Fall 2026');
     await tester.tap(find.byType(TextFormField).at(1));
     await tester.pumpAndSettle();
     await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();
 
-    // The mascot sits above the form, so scroll the end date into view.
     await tester.ensureVisible(find.byType(TextFormField).at(2));
     await tester.pumpAndSettle();
     await tester.tap(find.byType(TextFormField).at(2));
@@ -114,6 +178,7 @@ void main() {
       ),
     );
 
+    await _fillProfileAndContinue(tester);
     _enterValidSemester(tester);
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
@@ -163,6 +228,7 @@ void main() {
       ),
     );
 
+    await _fillProfileAndContinue(tester);
     _enterValidSemester(tester);
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
@@ -232,6 +298,17 @@ class _FakeClassroomSyncCoordinator extends ClassroomSyncCoordinator {
     required super.taskRepo,
     required super.notificationService,
   }) : super(classroomService: ClassroomService());
+}
+
+/// Types a name on About you and moves on to Semester details.
+Future<void> _fillProfileAndContinue(WidgetTester tester) async {
+  await tester.enterText(find.byKey(const Key('profileName')), 'Ahsan');
+  await _continueFromProfile(tester);
+}
+
+Future<void> _continueFromProfile(WidgetTester tester) async {
+  await tester.tap(find.text('Continue'));
+  await tester.pumpAndSettle();
 }
 
 void _enterValidSemester(WidgetTester tester) {

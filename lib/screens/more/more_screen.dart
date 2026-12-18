@@ -1,11 +1,13 @@
-// More tab (SPEC §4 navigation): an app header, then links grouped into
-// "Your semester" (Timetable, Bus routes), "Connections" (Google Classroom)
-// and "App" (Settings), and the Privacy note at the bottom.
+// More tab (SPEC §4 navigation): an app header, the student's profile card,
+// then links grouped into "Your semester" (Timetable, Bus routes),
+// "Connections" (Google Classroom) and "App" (Settings), and the Privacy
+// note at the bottom.
 
 import 'package:material_ui/material_ui.dart';
 
 import '../../utils/constants.dart';
 import '../../widgets/app_logo.dart';
+import '../../widgets/profile_card.dart';
 import '../../widgets/section_header.dart';
 import '../bus/bus_screen.dart';
 import '../classroom/classroom_screen.dart';
@@ -30,6 +32,8 @@ class MoreScreen extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
         children: [
           _buildAppHeader(theme),
+          const SizedBox(height: 8),
+          const ProfileCard(),
           const SectionHeader(title: 'Your semester'),
           Card(
             child: Column(

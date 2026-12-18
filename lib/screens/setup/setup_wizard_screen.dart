@@ -1,14 +1,18 @@
-// First-run semester, attendance and university-rules setup (US-1, SPEC §4).
+// First-run setup (US-1, SPEC §4): About you (photo, name, degree, current
+// semester) first, then semester dates, attendance, university rules,
+// timetable, Google Classroom and notifications.
 
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../logic/profile.dart';
 import '../../repositories/classroom_repo.dart';
 import '../../repositories/course_repo.dart';
 import '../../repositories/settings_repo.dart';
 import '../../services/classroom_sync_coordinator.dart';
 import '../../services/notification_service.dart';
+import '../../services/profile_photo_service.dart';
 import '../../utils/constants.dart';
 import '../../utils/theme.dart';
 import '../../widgets/app_logo.dart';
@@ -31,12 +35,14 @@ class SetupWizardScreen extends StatefulWidget {
   final SettingsRepo settingsRepo;
   final NotificationService notificationService;
   final ValueChanged<SetupFollowUp> onComplete;
+  final ProfilePhotoService photoService;
 
   const SetupWizardScreen({
     super.key,
     required this.settingsRepo,
     required this.notificationService,
     required this.onComplete,
+    this.photoService = const ProfilePhotoService(),
   });
 
   @override
@@ -44,7 +50,12 @@ class SetupWizardScreen extends StatefulWidget {
 }
 
 class _SetupWizardScreenState extends State<SetupWizardScreen> {
-  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+  // Steps: 0 About you, 1 Semester, 2 Attendance, 3 Rules, 4 Timetable,
+  // 5 Classroom, 6 Notifications.
+  static const int _lastStep = 6;
+
+  final GlobalKey<FormState> _profileFormKey = GlobalKey<FormState>();
+  final GlobalKey<FormState> _semesterFormKey = GlobalKey<FormState>();
   final TextEditingController _semesterNameController = TextEditingController();
   final TextEditingController _semesterStartController =
       TextEditingController();
@@ -52,6 +63,9 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
   final StudentProfileControllers _profile = StudentProfileControllers();
 
   int _currentStep = 0;
+  // The semester name UniYaar filled in, so it can be updated if the student
+  // goes back and changes their semester, but not if they typed their own.
+  String _suggestedSemesterName = '';
   double _attendanceRule = 0.75;
   bool _attendanceStrict = true;
   String _attendanceMode = attendanceModeAsk;
@@ -88,10 +102,18 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
   }
 
   void _continue() {
-    if (_currentStep == 0 && !(_formKey.currentState?.validate() ?? false)) {
+    if (_currentStep == 0 &&
+        !(_profileFormKey.currentState?.validate() ?? false)) {
       return;
     }
-    if (_currentStep < 5) {
+    if (_currentStep == 1 &&
+        !(_semesterFormKey.currentState?.validate() ?? false)) {
+      return;
+    }
+    if (_currentStep == 0) {
+      _suggestSemesterName();
+    }
+    if (_currentStep < _lastStep) {
       setState(() {
         _currentStep++;
       });
@@ -100,6 +122,20 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
     setState(() {
       _saveFuture = _saveSetup();
     });
+  }
+
+  /// Fills the semester name, e.g. "Fall 2026 · Semester 7", unless the
+  /// student has typed their own.
+  void _suggestSemesterName() {
+    final String current = _semesterNameController.text.trim();
+    if (current.isNotEmpty && current != _suggestedSemesterName) {
+      return;
+    }
+    _suggestedSemesterName = suggestedSemesterName(
+      DateTime.now(),
+      _profile.semester.value,
+    );
+    _semesterNameController.text = _suggestedSemesterName;
   }
 
   Future<void> _saveSetup() async {
@@ -123,8 +159,10 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
       gradeScale: scale,
       autoPresentSince: autoPresentSince,
     );
-    // The optional profile (no account; it stays on this phone).
+    // The profile (no account; it stays on this phone).
     await widget.settingsRepo.saveSettings(_profile.toSettings());
+    // Only the chosen photo is kept; others picked before are removed.
+    await widget.photoService.deleteOtherPhotos(_profile.photoPath.value);
   }
 
   void _back() {
@@ -150,6 +188,7 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
   @override
   Widget build(BuildContext context) {
     final List<Widget> steps = [
+      _buildProfileStep(),
       _buildSemesterStep(),
       _buildAttendanceStep(),
       _buildRulesStep(),
@@ -193,15 +232,40 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
     );
   }
 
-  Widget _buildSemesterStep() {
+  Widget _buildProfileStep() {
     return Form(
-      key: _formKey,
+      key: _profileFormKey,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // The UniYaar mascot welcomes the student on the first page.
-          const Center(child: AppLogo.mascot(height: 140)),
+          const Center(child: AppLogo.mascot(height: 120)),
           const SizedBox(height: 16),
+          Text(
+            'Welcome to UniYaar',
+            style: Theme.of(context).textTheme.headlineSmall,
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            "Let's start with you: your name, degree and which semester "
+            "you're in.",
+          ),
+          const SizedBox(height: 20),
+          StudentProfileFields(
+            controllers: _profile,
+            photoService: widget.photoService,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSemesterStep() {
+    return Form(
+      key: _semesterFormKey,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
           Text(
             'Semester details',
             style: Theme.of(context).textTheme.headlineSmall,
@@ -265,12 +329,6 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
               return null;
             },
           ),
-          const SizedBox(height: 24),
-          Text(
-            'About you (optional)',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          StudentProfileFields(controllers: _profile),
         ],
       ),
     );
@@ -515,7 +573,7 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
   }
 
   Widget _buildControls() {
-    if (_currentStep == 5 && _saveFuture != null) {
+    if (_currentStep == _lastStep && _saveFuture != null) {
       return FutureBuilder<void>(
         future: _saveFuture,
         builder: (BuildContext context, AsyncSnapshot<void> snapshot) {
@@ -562,7 +620,7 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
           const SizedBox.shrink(),
         FilledButton(
           onPressed: _continue,
-          child: Text(_currentStep == 5 ? 'Finish setup' : 'Continue'),
+          child: Text(_currentStep == _lastStep ? 'Finish setup' : 'Continue'),
         ),
       ],
     );

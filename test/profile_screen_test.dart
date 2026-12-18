@@ -1,5 +1,6 @@
 // Tests the optional student profile (About you): the program is filled in
-// from the imported batch, and saving stores the fields on the phone.
+// from the imported batch, the name is required, and saving stores the fields
+// on the phone.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -42,13 +43,46 @@ void main() {
 
     await tester.enterText(find.byKey(const Key('profileName')), ' Ahsan ');
     await tester.enterText(find.byKey(const Key('profileRegNo')), '4279');
+    await tester.ensureVisible(find.byKey(const Key('profileSemester5')));
+    await tester.tap(find.byKey(const Key('profileSemester5')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Save'));
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
 
     expect(repo.values[SettingsKeys.studentName], 'Ahsan');
     expect(repo.values[SettingsKeys.studentProgram], 'BSCS F23 C');
     expect(repo.values[SettingsKeys.studentRegNo], '4279');
+    expect(repo.values[SettingsKeys.studentSemester], '5');
     expect(find.text('Open'), findsOneWidget); // screen closed
+  });
+
+  testWidgets('About you needs a name before saving', (
+    WidgetTester tester,
+  ) async {
+    final _MemorySettingsRepo repo = _MemorySettingsRepo({});
+    await tester.pumpWidget(
+      Provider<SettingsRepo>.value(
+        value: repo,
+        child: const MaterialApp(home: ProfileScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // The list builds lazily, so scroll down until Save exists.
+    // The text fields have their own scrollables; the page list is first.
+    final Finder page = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(find.text('Save'), 200, scrollable: page);
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('Enter your name.'),
+      -200,
+      scrollable: page,
+    );
+    expect(find.text('Enter your name.'), findsOneWidget);
+    expect(repo.values, isEmpty);
   });
 }
 

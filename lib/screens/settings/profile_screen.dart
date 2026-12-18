@@ -1,20 +1,28 @@
-// About you screen (Settings): edit the optional student profile.
-// Stored only in the phone's `settings` table; there is no login or account.
+// About you screen (Settings, More): edit the student profile and photo.
+// Stored only on the phone (`settings` table and the app's own folder);
+// there is no login or account.
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../repositories/settings_repo.dart';
+import '../../services/profile_photo_service.dart';
 import '../../widgets/student_profile_fields.dart';
 
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key});
+  final ProfilePhotoService photoService;
+
+  const ProfileScreen({
+    super.key,
+    this.photoService = const ProfilePhotoService(),
+  });
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
+  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
   final StudentProfileControllers _controllers = StudentProfileControllers();
   SettingsRepo? _settingsRepo;
   bool _loading = true;
@@ -49,11 +57,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _save() async {
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      return;
+    }
     setState(() {
       _saving = true;
     });
     try {
       await _settingsRepo!.saveSettings(_controllers.toSettings());
+      // The new photo is saved, so older copies can go.
+      await widget.photoService.deleteOtherPhotos(_controllers.photoPath.value);
       if (mounted) {
         Navigator.of(context).pop(true);
       }
@@ -76,16 +89,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
       appBar: AppBar(title: const Text('About you')),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                StudentProfileFields(controllers: _controllers),
-                const SizedBox(height: 20),
-                FilledButton(
-                  onPressed: _saving ? null : _save,
-                  child: Text(_saving ? 'Saving…' : 'Save'),
-                ),
-              ],
+          : Form(
+              key: _formKey,
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  StudentProfileFields(
+                    controllers: _controllers,
+                    photoService: widget.photoService,
+                  ),
+                  const SizedBox(height: 20),
+                  FilledButton(
+                    onPressed: _saving ? null : _save,
+                    child: Text(_saving ? 'Saving…' : 'Save'),
+                  ),
+                ],
+              ),
             ),
     );
   }

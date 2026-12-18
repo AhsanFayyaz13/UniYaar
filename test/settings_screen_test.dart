@@ -100,6 +100,8 @@ void main() {
     await tester.pumpWidget(
       _settingsProviders(settingsRepo, notificationService, const MoreScreen()),
     );
+    // The profile card sits above the links, so scroll down to Settings.
+    await tester.scrollUntilVisible(find.text('Settings'), 200);
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
 

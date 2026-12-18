@@ -36,9 +36,11 @@ import '../../widgets/attendance_meter_card.dart';
 import '../../widgets/bus_schedule_card.dart';
 import '../../widgets/classroom_reconnect_banner.dart';
 import '../../widgets/error_state.dart';
+import '../../widgets/profile_avatar.dart';
 import '../../widgets/section_header.dart';
 import '../../widgets/source_badge.dart';
 import '../grades/add_marks_sheet.dart';
+import '../settings/profile_screen.dart';
 import '../tasks/task_form_screen.dart';
 
 class TodayScreen extends StatefulWidget {
@@ -188,6 +190,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
 
       return _TodayExtras(
         studentName: (settings[SettingsKeys.studentName] ?? '').trim(),
+        studentPhoto: settings[SettingsKeys.studentPhoto] ?? '',
         needsReconnect:
             settings[SettingsKeys.classroomConnected] == '1' &&
             settings[SettingsKeys.classroomNeedsReconnect] == '1',
@@ -241,6 +244,18 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
       }
     } finally {
       _classroomSyncInProgress = false;
+    }
+  }
+
+  /// Opens About you, then reloads Today so a new name or photo shows.
+  Future<void> _openProfile() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) => const ProfileScreen(),
+      ),
+    );
+    if (mounted) {
+      await _refresh();
     }
   }
 
@@ -461,9 +476,25 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (name.isNotEmpty)
-          Text(
-            'Assalam o Alaikum, $name',
-            style: theme.textTheme.headlineSmall,
+          Row(
+            children: [
+              // Tap the photo to edit About you.
+              InkWell(
+                customBorder: const CircleBorder(),
+                onTap: _openProfile,
+                child: ProfileAvatar(
+                  photoPath: summary.extras.studentPhoto,
+                  name: name,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Assalam o Alaikum, $name',
+                  style: theme.textTheme.headlineSmall,
+                ),
+              ),
+            ],
           ),
         Text(
           date,
@@ -978,6 +1009,7 @@ class _MarksPrompt {
 /// The optional parts of Today. Empty values if they couldn't be loaded.
 class _TodayExtras {
   final String studentName;
+  final String studentPhoto;
   final bool needsReconnect;
   final Task? nextExam;
   final DateTime? finalsExpected;
@@ -985,6 +1017,7 @@ class _TodayExtras {
 
   const _TodayExtras({
     this.studentName = '',
+    this.studentPhoto = '',
     this.needsReconnect = false,
     this.nextExam,
     this.finalsExpected,
