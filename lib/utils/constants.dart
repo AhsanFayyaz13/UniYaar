@@ -21,6 +21,7 @@ class SettingsKeys {
   static const String autoPresentSince = 'auto_present_since';
   static const String reminderMinutes = 'reminder_minutes';
   static const String myBatch = 'my_batch';
+  static const String importExtraClasses = 'import_extra_classes'; // "batch|code" lines, see logic/import_extras.dart
   static const String preciseReminders = 'precise_reminders';
   static const String classroomConnected = 'classroom_connected';
   static const String classroomEmail = 'classroom_email';
