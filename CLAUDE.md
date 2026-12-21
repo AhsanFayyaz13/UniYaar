@@ -14,7 +14,7 @@ An offline-first Flutter Android app for Pakistani university students. It:
 
 Money, focus timer and prayer times are optional (Could).
 
-MAD course semester project, due 21 Dec 2026, group of 3, working in **three parallel tracks** (SPEC §17).
+MAD course semester project, due 21 Dec 2026, group of 2 (Ahsan Fayyaz and Ahsan Zahid), working in **three parallel tracks** (SPEC §17).
 
 **Read `../UniYaar-extras/docs/SPEC.md` before planning any phase.** It's the single source of truth: features (§3), formulas and rules (§6), schema (§7), architecture (§8), packages (§9), notices (§12), tests (§14) and build plan (§17).
 
