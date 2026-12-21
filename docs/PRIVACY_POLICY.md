@@ -2,7 +2,7 @@
 
 Version 2.0 · Effective 21 December 2026
 
-UniYaar is a student project built by [Member names] for the Mobile Application Development course at [University name]. Contact: [contact email].
+UniYaar is a student project built by Ahsan Fayyaz, Ahsan Zahid (5009) and Syed Umair Zafar (5027) for the Mobile Application Development course at International Islamic University Islamabad (IIUI). Contact: m.ahsanfayyaz013@gmail.com.
 
 ## The short version
 

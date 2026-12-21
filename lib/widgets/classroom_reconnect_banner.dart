@@ -1,4 +1,4 @@
-// "Reconnect Classroom" banner (SPEC §6.9 errors): shown on Today and Tasks
+// "Reconnect Classroom" banner (SPEC §6.9 errors): shown on Tasks
 // when the Google sign-in has expired. Tapping it opens the Classroom screen.
 
 import 'package:material_ui/material_ui.dart';
