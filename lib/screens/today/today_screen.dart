@@ -30,14 +30,12 @@ import '../../repositories/settings_repo.dart';
 import '../../repositories/task_repo.dart';
 import '../../repositories/timetable_repo.dart';
 import '../../services/bus_schedule_service.dart';
-import '../../services/classroom_service.dart';
 import '../../services/classroom_sync_coordinator.dart';
 import '../../services/notification_service.dart';
 import '../../utils/constants.dart';
 import '../../utils/theme.dart';
 import '../../widgets/attendance_meter_card.dart';
 import '../../widgets/bus_schedule_card.dart';
-import '../../widgets/classroom_reconnect_banner.dart';
 import '../../widgets/error_state.dart';
 import '../../widgets/profile_avatar.dart';
 import '../../widgets/section_header.dart';
@@ -65,7 +63,6 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
   NotificationService? _notificationService;
   Future<_TodaySummary>? _todaySummary;
   bool _classroomSyncInProgress = false;
-  Object? _classroomSyncError;
 
   /// Optional: only the cancelled-class suggestions use it.
   ClassroomRepo? _classroomRepo;
@@ -249,9 +246,6 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
       return _TodayExtras(
         studentName: (settings[SettingsKeys.studentName] ?? '').trim(),
         studentPhoto: settings[SettingsKeys.studentPhoto] ?? '',
-        needsReconnect:
-            settings[SettingsKeys.classroomConnected] == '1' &&
-            settings[SettingsKeys.classroomNeedsReconnect] == '1',
         nextExam: nextExam(exams, now),
         finalsExpected: finalsExpected,
         marksPrompts: prompts,
@@ -281,7 +275,6 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
       return;
     }
     _classroomSyncInProgress = true;
-    _classroomSyncError = null;
     unawaited(_syncClassroomIfDue());
   }
 
@@ -294,12 +287,9 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
         });
       }
     } catch (error) {
+      // The automatic sync is silent: a problem is shown on the Classroom
+      // screen (and Tasks), not on Today. Saved data is kept as it was.
       debugPrint('Automatic Classroom sync failed: $error');
-      if (mounted) {
-        setState(() {
-          _classroomSyncError = error;
-        });
-      }
     } finally {
       _classroomSyncInProgress = false;
     }
@@ -450,24 +440,6 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
       children: [
         _buildHeader(context, summary),
         _buildExamChips(context, summary),
-        if (extras.needsReconnect) ...[
-          const SizedBox(height: 8),
-          ClassroomReconnectBanner(onReturn: _refresh),
-        ],
-        if (_classroomSyncError != null && !extras.needsReconnect) ...[
-          const SizedBox(height: 8),
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.cloud_off_outlined),
-              title: const Text('Classroom could not sync'),
-              subtitle: Text(
-                classroomProblemMessage(
-                  classroomProblemFor(_classroomSyncError!),
-                ),
-              ),
-            ),
-          ),
-        ],
         for (final _CancelHint hint in summary.cancelHints)
           _buildCancelHintCard(context, hint),
         for (final _MarksPrompt prompt in extras.marksPrompts)
@@ -1130,7 +1102,6 @@ class _MarksPrompt {
 class _TodayExtras {
   final String studentName;
   final String studentPhoto;
-  final bool needsReconnect;
   final Task? nextExam;
   final DateTime? finalsExpected;
   final List<_MarksPrompt> marksPrompts;
@@ -1138,7 +1109,6 @@ class _TodayExtras {
   const _TodayExtras({
     this.studentName = '',
     this.studentPhoto = '',
-    this.needsReconnect = false,
     this.nextExam,
     this.finalsExpected,
     this.marksPrompts = const [],

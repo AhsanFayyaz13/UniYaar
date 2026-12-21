@@ -164,6 +164,11 @@ class ClassroomSyncCoordinator {
   /// old. Returns true when at least one account was synced.
   Future<bool> syncIfDue({DateTime? now, bool force = false}) async {
     final DateTime currentTime = now ?? DateTime.now();
+    // A build without the Google client ID can't sync: skip quietly
+    // instead of showing an error on every launch.
+    if (!isConfigured) {
+      return false;
+    }
     if (!await _settingsRepo.getBool(SettingsKeys.classroomConnected)) {
       return false;
     }

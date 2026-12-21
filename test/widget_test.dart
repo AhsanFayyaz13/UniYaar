@@ -397,7 +397,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Classroom could not sync'), findsOneWidget);
+    // The automatic sync is silent: no error card on Today.
+    expect(find.text('Classroom could not sync'), findsNothing);
     await tester.scrollUntilVisible(
       find.text('Saved Classroom task'),
       300,
