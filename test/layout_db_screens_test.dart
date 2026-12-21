@@ -208,7 +208,7 @@ Future<void> _seedDatabase() async {
 
   // A ticked Classroom class from a long university account, linked to the
   // course, with long coursework that is past due and not turned in.
-  const String account = 'muhammad.abdulrehman.bscs4279@student.iiu.edu.pk';
+  const String account = 'muhammad.ahsanfayyaz.bscs5007@student.iiu.edu.pk';
   await SettingsRepo().saveSettings({
     SettingsKeys.classroomConnected: '1',
     SettingsKeys.classroomAccounts: account,

@@ -51,12 +51,42 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
   List<Course> _courses = [];
   bool _saving = false;
 
+  /// The form as it first appeared; Save only appears after a change.
+  String? _initialValues;
+
+  void _onTextChanged() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  /// Every field joined into one string, so two moments can be compared.
+  String _currentValues() {
+    return [
+      _titleController.text.trim(),
+      _locationController.text.trim(),
+      _notesController.text.trim(),
+      _kind,
+      '$_courseId',
+      _dueAt.toIso8601String(),
+      '${_endTime?.hour}:${_endTime?.minute}',
+      '$_remindDayBefore',
+      '$_remindTwoHours',
+    ].join('|');
+  }
+
+  bool get _hasChanges => _currentValues() != _initialValues;
+
   bool get _isNew => widget.task == null;
   bool get _fromClassroom => widget.task?.source == sourceClassroom;
 
   @override
   void initState() {
     super.initState();
+    // Typing rebuilds the screen, so Save appears after a change.
+    _titleController.addListener(_onTextChanged);
+    _locationController.addListener(_onTextChanged);
+    _notesController.addListener(_onTextChanged);
     final Task? task = widget.task;
     if (task == null) {
       // New tasks default to tomorrow at 09:00.
@@ -115,6 +145,7 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
 
   @override
   Widget build(BuildContext context) {
+    _initialValues ??= _currentValues();
     final String title = _isNew
         ? 'Add task'
         : _fromClassroom
@@ -124,11 +155,12 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
       appBar: AppBar(
         title: Text(title),
         actions: [
-          IconButton(
-            tooltip: 'Save task',
-            onPressed: _saving ? null : _save,
-            icon: const Icon(Icons.check),
-          ),
+          if (_hasChanges)
+            IconButton(
+              tooltip: 'Save task',
+              onPressed: _saving ? null : _save,
+              icon: const Icon(Icons.check),
+            ),
           if (!_isNew && !_fromClassroom)
             IconButton(
               tooltip: 'Delete task',
@@ -174,10 +206,11 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
               },
             ),
             const SizedBox(height: 16),
-            FilledButton(
-              onPressed: _saving ? null : _save,
-              child: Text(_saving ? 'Saving…' : 'Save task'),
-            ),
+            if (_hasChanges)
+              FilledButton(
+                onPressed: _saving ? null : _save,
+                child: Text(_saving ? 'Saving…' : 'Save task'),
+              ),
             if (_fromClassroom)
               TextButton(
                 onPressed: _saving ? null : _toggleHidden,
@@ -312,6 +345,7 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
       ],
       const SizedBox(height: 12),
       TextFormField(
+        key: const Key('taskLocation'),
         controller: _locationController,
         decoration: const InputDecoration(
           labelText: 'Place (optional)',

@@ -42,7 +42,7 @@ void main() {
     expect(find.text('BSCS F23 C'), findsOneWidget);
 
     await tester.enterText(find.byKey(const Key('profileName')), ' Ahsan ');
-    await tester.enterText(find.byKey(const Key('profileRegNo')), '4279');
+    await tester.enterText(find.byKey(const Key('profileRegNo')), '5007');
     await tester.ensureVisible(find.byKey(const Key('profileSemester5')));
     await tester.tap(find.byKey(const Key('profileSemester5')));
     await tester.pumpAndSettle();
@@ -52,7 +52,7 @@ void main() {
 
     expect(repo.values[SettingsKeys.studentName], 'Ahsan');
     expect(repo.values[SettingsKeys.studentProgram], 'BSCS F23 C');
-    expect(repo.values[SettingsKeys.studentRegNo], '4279');
+    expect(repo.values[SettingsKeys.studentRegNo], '5007');
     expect(repo.values[SettingsKeys.studentSemester], '5');
     expect(find.text('Open'), findsOneWidget); // screen closed
   });
@@ -69,10 +69,22 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // The list builds lazily, so scroll down until Save exists.
+    // Nothing changed yet, so there is no Save button.
+    expect(find.text('Save'), findsNothing);
+
+    // A registration number but no name: Save appears, but needs a name.
+    // The list builds lazily, so scroll down until the field exists.
     // The text fields have their own scrollables; the page list is first.
     final Finder page = find.byType(Scrollable).first;
-    await tester.scrollUntilVisible(find.text('Save'), 200, scrollable: page);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('profileRegNo')),
+      200,
+      scrollable: page,
+    );
+    await tester.enterText(find.byKey(const Key('profileRegNo')), '5007');
+    await tester.pump();
+    await tester.ensureVisible(find.text('Save'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
 

@@ -63,7 +63,21 @@ class SettingsKeys {
   static const String prayerMadhab = 'prayer_madhab';
   static const String setupDone = 'setup_done';
   static const String themeMode = 'theme_mode'; // 'system' | 'light' | 'dark'
+  static const String notificationSound = 'notification_sound'; // see notificationSounds
 }
+
+// Notification sound choices in Settings (one sound for all UniYaar
+// notifications). The value is saved in SettingsKeys.notificationSound.
+const String soundDefault = 'default';
+const String soundRingtone = 'ringtone';
+const String soundAlarm = 'alarm';
+const String soundSilent = 'silent';
+const Map<String, String> notificationSounds = {
+  soundDefault: 'Default notification sound',
+  soundRingtone: 'Phone ringtone',
+  soundAlarm: 'Alarm sound',
+  soundSilent: 'Silent',
+};
 
 // Attendance modes
 const String attendanceModeAsk = 'ask';

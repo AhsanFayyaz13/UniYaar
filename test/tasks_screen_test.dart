@@ -124,6 +124,8 @@ void main() {
       find.byKey(const Key('taskTitle')),
       'MAD presentation',
     );
+    // Save appears once something was typed.
+    await tester.pump();
     await tester.tap(find.byTooltip('Save task'));
     await tester.pumpAndSettle();
 
@@ -137,6 +139,12 @@ void main() {
 
     await tester.tap(find.text('Add task'));
     await tester.pumpAndSettle();
+    // Nothing changed yet, so there is no Save button.
+    expect(find.byTooltip('Save task'), findsNothing);
+
+    // A room but no title: Save appears, but the title is required.
+    await tester.enterText(find.byKey(const Key('taskLocation')), 'Lab 5');
+    await tester.pump();
     await tester.tap(find.byTooltip('Save task'));
     await tester.pumpAndSettle();
 

@@ -28,6 +28,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _loading = true;
   bool _saving = false;
 
+  /// The profile as saved; Save only appears when the fields differ from it.
+  Map<String, String> _savedValues = {};
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -46,6 +49,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Future<void> _load() async {
     try {
       _controllers.fill(await _settingsRepo!.getAll());
+      _savedValues = _controllers.toSettings();
     } catch (error) {
       debugPrint('Could not load the profile: $error');
     }
@@ -54,6 +58,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _loading = false;
       });
     }
+  }
+
+  /// True when any field differs from the saved profile.
+  bool _hasChanges() {
+    final Map<String, String> now = _controllers.toSettings();
+    for (final String key in now.keys) {
+      if (now[key] != (_savedValues[key] ?? '')) {
+        return true;
+      }
+    }
+    return false;
   }
 
   Future<void> _save() async {
@@ -99,9 +114,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     photoService: widget.photoService,
                   ),
                   const SizedBox(height: 20),
-                  FilledButton(
-                    onPressed: _saving ? null : _save,
-                    child: Text(_saving ? 'Saving…' : 'Save'),
+                  // Rebuilds when a field changes, to show Save only then.
+                  ListenableBuilder(
+                    listenable: _controllers.changes,
+                    builder: (BuildContext context, Widget? child) {
+                      if (!_hasChanges()) {
+                        return const SizedBox.shrink();
+                      }
+                      return FilledButton(
+                        onPressed: _saving ? null : _save,
+                        child: Text(_saving ? 'Saving…' : 'Save'),
+                      );
+                    },
                   ),
                 ],
               ),

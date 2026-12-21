@@ -30,6 +30,9 @@ class _CourseFormScreenState extends State<CourseFormScreen> {
   int _color = coursePalette.first;
   bool _saving = false;
 
+  /// The form as it opened; Save only appears after something changes.
+  String _initialValues = '';
+
   @override
   void initState() {
     super.initState();
@@ -51,6 +54,29 @@ class _CourseFormScreenState extends State<CourseFormScreen> {
       text: course?.reminderMinutes?.toString() ?? '',
     );
     _color = course?.color ?? coursePalette.first;
+    _initialValues = _currentValues();
+  }
+
+  List<TextEditingController> get _controllers => [
+    _nameController,
+    _shortNameController,
+    _codeController,
+    _creditHoursController,
+    _instructorController,
+    _roomController,
+    _attendanceRuleController,
+    _reminderMinutesController,
+  ];
+
+  /// Every field and the colour joined into one string, so two moments
+  /// of the form can be compared.
+  String _currentValues() {
+    final List<String> parts = [];
+    for (final TextEditingController controller in _controllers) {
+      parts.add(controller.text.trim());
+    }
+    parts.add('$_color');
+    return parts.join('|');
   }
 
   @override
@@ -175,9 +201,18 @@ class _CourseFormScreenState extends State<CourseFormScreen> {
               validator: _validateReminderMinutes,
             ),
             const SizedBox(height: 20),
-            FilledButton(
-              onPressed: _saving ? null : _saveCourse,
-              child: Text(_saving ? 'Saving…' : 'Save course'),
+            // Shown only once something was changed.
+            ListenableBuilder(
+              listenable: Listenable.merge(_controllers),
+              builder: (BuildContext context, Widget? child) {
+                if (_currentValues() == _initialValues) {
+                  return const SizedBox.shrink();
+                }
+                return FilledButton(
+                  onPressed: _saving ? null : _saveCourse,
+                  child: Text(_saving ? 'Saving…' : 'Save course'),
+                );
+              },
             ),
           ],
         ),

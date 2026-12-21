@@ -42,7 +42,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String _savedAttendanceMode = attendanceModeAsk;
   int _reminderMinutes = 10;
   bool _preciseReminders = false;
+  String _notificationSound = soundDefault;
   bool _saving = false;
+
+  // The values as last saved. A section's Save button only appears when
+  // what's on screen differs from these.
+  Map<String, String> _savedSemester = {};
+  Map<String, String> _savedAttendance = {};
+  Map<String, String> _savedReminders = {};
 
   @override
   void didChangeDependencies() {
@@ -54,6 +61,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
         listen: false,
       );
       _settingsFuture = _loadSettings();
+      // Typing a new semester name shows the Save button.
+      _semesterNameController.addListener(_onSemesterNameChanged);
+    }
+  }
+
+  void _onSemesterNameChanged() {
+    if (mounted) {
+      setState(() {});
     }
   }
 
@@ -110,7 +125,56 @@ class _SettingsScreenState extends State<SettingsScreen> {
       throw StateError('The precise reminders setting is missing or invalid.');
     }
     _preciseReminders = preciseValue == '1';
+
+    final String? sound = values[SettingsKeys.notificationSound];
+    _notificationSound = notificationSounds.containsKey(sound)
+        ? sound!
+        : soundDefault;
+
+    _savedSemester = _semesterValues();
+    _savedAttendance = _attendanceValues();
+    _savedReminders = _reminderValues();
     return values;
+  }
+
+  /// What the Semester section shows now, as text.
+  Map<String, String> _semesterValues() {
+    final DateTime? start = _semesterStart;
+    final DateTime? end = _semesterEnd;
+    return {
+      'name': _semesterNameController.text.trim(),
+      'start': start == null ? '' : calendarDateKey(start),
+      'end': end == null ? '' : calendarDateKey(end),
+    };
+  }
+
+  /// What the Attendance section shows now, as text.
+  Map<String, String> _attendanceValues() {
+    return {
+      'rule': (_attendanceRule * 100).round().toString(),
+      'strict': _attendanceStrict ? '1' : '0',
+      'mode': _attendanceMode,
+    };
+  }
+
+  /// What the reminders section shows now, as text.
+  Map<String, String> _reminderValues() {
+    return {
+      'minutes': _reminderMinutes.toString(),
+      'precise': _preciseReminders ? '1' : '0',
+      'sound': _notificationSound,
+    };
+  }
+
+  /// True when any value differs from the saved one.
+  /// Example: saved {minutes: 10}, now {minutes: 15} → true.
+  bool _hasChanges(Map<String, String> now, Map<String, String> saved) {
+    for (final String key in now.keys) {
+      if (now[key] != saved[key]) {
+        return true;
+      }
+    }
+    return false;
   }
 
   DateTime? _parseSettingDate(String? value) {
@@ -198,7 +262,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
             label: Text(_dateLabel('Ends', _semesterEnd, 'Choose end date')),
           ),
           const SizedBox(height: 12),
-          _saveButton(label: 'Save semester', onPressed: _saveSemester),
+          _saveButton(
+            label: 'Save semester',
+            onPressed: _saveSemester,
+            visible: _hasChanges(_semesterValues(), _savedSemester),
+          ),
         ]),
         _section('Attendance', [
           Text('Attendance rule: ${(_attendanceRule * 100).round()}%'),
@@ -259,6 +327,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _saveButton(
             label: 'Save attendance settings',
             onPressed: _saveAttendanceSettings,
+            visible: _hasChanges(_attendanceValues(), _savedAttendance),
           ),
         ]),
         _section('Class reminders', [
@@ -309,9 +378,43 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const Text(
             "Android may deliver reminders a few minutes late to save battery. Turn this on to allow exact timing. You'll be asked to allow 'Alarms & reminders'.",
           ),
+          const SizedBox(height: 16),
+          DropdownButtonFormField<String>(
+            initialValue: _notificationSound,
+            decoration: const InputDecoration(
+              labelText: 'Notification sound',
+              helperText: 'Used for all UniYaar reminders.',
+            ),
+            items: [
+              for (final MapEntry<String, String> option
+                  in notificationSounds.entries)
+                DropdownMenuItem<String>(
+                  value: option.key,
+                  child: Text(option.value),
+                ),
+            ],
+            onChanged: _saving
+                ? null
+                : (String? value) {
+                    if (value != null) {
+                      setState(() {
+                        _notificationSound = value;
+                      });
+                    }
+                  },
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: _saving ? null : _playTestSound,
+              icon: const Icon(Icons.volume_up_outlined),
+              label: const Text('Test sound'),
+            ),
+          ),
           _saveButton(
             label: 'Save reminder settings',
             onPressed: _saveReminderSettings,
+            visible: _hasChanges(_reminderValues(), _savedReminders),
           ),
         ]),
         _section('More settings', [
@@ -426,10 +529,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  /// The section's Save button, shown only when [visible] (something in
+  /// that section was changed and not saved yet).
   Widget _saveButton({
     required String label,
     required Future<void> Function() onPressed,
+    required bool visible,
   }) {
+    if (!visible) {
+      return const SizedBox.shrink();
+    }
     return Align(
       alignment: Alignment.centerRight,
       child: FilledButton(
@@ -483,11 +592,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _showMessage('The end date must be after the start date.');
       return;
     }
-    await _saveValues({
+    final bool saved = await _saveValues({
       SettingsKeys.semesterName: _semesterNameController.text.trim(),
       SettingsKeys.semesterStart: calendarDateKey(start),
       SettingsKeys.semesterEnd: calendarDateKey(end),
     }, successMessage: 'Semester settings saved.');
+    if (saved && mounted) {
+      setState(() {
+        _savedSemester = _semesterValues();
+      });
+    }
   }
 
   Future<void> _saveAttendanceSettings() async {
@@ -507,15 +621,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (saved && mounted) {
       setState(() {
         _savedAttendanceMode = _attendanceMode;
+        _savedAttendance = _attendanceValues();
       });
     }
   }
 
   Future<void> _saveReminderSettings() async {
-    await _saveValues({
+    final bool saved = await _saveValues({
       SettingsKeys.reminderMinutes: _reminderMinutes.toString(),
       SettingsKeys.preciseReminders: _preciseReminders ? '1' : '0',
+      SettingsKeys.notificationSound: _notificationSound,
     }, successMessage: 'Reminder settings saved.');
+    if (saved && mounted) {
+      setState(() {
+        _savedReminders = _reminderValues();
+      });
+    }
+  }
+
+  /// Plays the chosen sound now with a test notification (not saved yet).
+  Future<void> _playTestSound() async {
+    try {
+      await _notificationService!.showTestNotification(_notificationSound);
+    } catch (error) {
+      debugPrint('Test notification failed: $error');
+      _showMessage(
+        "Couldn't play the test sound. Check that notifications are allowed.",
+      );
+    }
   }
 
   Future<bool> _saveValues(

@@ -226,13 +226,19 @@ void main() {
     expect(find.text('Short: attend the next 1'), findsOneWidget);
     // Today's classes are above the tasks, so scroll back up to them.
     await tester.scrollUntilVisible(
-      find.text('✓ Present (auto)'),
+      find.text('Present (auto)'),
       -300,
       scrollable: find.byType(Scrollable).first,
     );
     await tester.pumpAndSettle();
-    expect(find.text('✓ Present (auto)'), findsOneWidget);
+    // A marked class shows its answer instead of the three buttons.
+    expect(find.text('Present (auto)'), findsOneWidget);
     expect(attendanceRepo.calls, containsAllInOrder(['materialize', 'meters']));
+    expect(find.byType(SegmentedButton<String>), findsNothing);
+
+    // Change shows the buttons again to fix a mistake.
+    await tester.tap(find.text('Change'));
+    await tester.pumpAndSettle();
     expect(find.text('Present'), findsOneWidget);
     expect(find.text('Absent'), findsOneWidget);
     expect(find.text('Cancelled'), findsOneWidget);

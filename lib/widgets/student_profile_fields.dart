@@ -41,6 +41,17 @@ class StudentProfileControllers {
     photoPath.value = settings[SettingsKeys.studentPhoto] ?? '';
   }
 
+  /// Fires whenever any field changes (used to show or hide Save).
+  Listenable get changes => Listenable.merge([
+    name,
+    university,
+    degree,
+    program,
+    regNo,
+    semester,
+    photoPath,
+  ]);
+
   /// The values to save, trimmed.
   Map<String, String> toSettings() {
     final int? semesterNumber = semester.value;
@@ -127,7 +138,10 @@ class _StudentProfileFieldsState extends State<StudentProfileFields> {
         TextFormField(
           key: const Key('profileName'),
           controller: controllers.name,
-          decoration: const InputDecoration(labelText: 'Your name'),
+          decoration: const InputDecoration(
+            labelText: 'Your name',
+            hintText: 'e.g. Ahsan Fayyaz',
+          ),
           textCapitalization: TextCapitalization.words,
           validator: (String? value) {
             if (value == null || value.trim().isEmpty) {
@@ -196,7 +210,7 @@ class _StudentProfileFieldsState extends State<StudentProfileFields> {
           controller: controllers.regNo,
           decoration: const InputDecoration(
             labelText: 'Registration number (optional)',
-            hintText: 'e.g. 4279-FOC/BSCS/F23',
+            hintText: 'e.g. 5007-FOC/BSCS/F23',
           ),
         ),
         const SizedBox(height: 8),

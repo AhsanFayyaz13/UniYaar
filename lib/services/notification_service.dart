@@ -35,6 +35,8 @@ class NotificationService {
   static const int _attendancePromptEndId = 6000000;
   static const int _busIdStart = 6000000;
   static const int _busIdEnd = 7000000;
+  // One fixed ID for the "Test sound" notification in Settings.
+  static const int _testSoundId = 7000000;
 
   /// UniYaar indigo (#4F46E5), the same as the app's theme seed colour.
   static const Color _notificationColor = Color(0xFF4F46E5);
@@ -216,6 +218,7 @@ class NotificationService {
     final bool exactAlarmPermissionGranted =
         preciseReminders &&
         await android.canScheduleExactNotifications() == true;
+    final String sound = await _readSound();
     final String? attendanceMode = await _settingsRepo.getString(
       SettingsKeys.attendanceMode,
     );
@@ -257,15 +260,12 @@ class NotificationService {
           plan.scheduledAt,
           timezone.local,
         ),
-        notificationDetails: const NotificationDetails(
-          android: AndroidNotificationDetails(
-            _classChannelId,
-            _classChannelName,
-            channelDescription: 'Reminders before scheduled classes.',
-            importance: Importance.defaultImportance,
-            priority: Priority.defaultPriority,
-            // UniYaar indigo behind the white notification icon.
-            color: _notificationColor,
+        notificationDetails: NotificationDetails(
+          android: _androidDetails(
+            channelId: _classChannelId,
+            channelName: _classChannelName,
+            description: 'Reminders before scheduled classes.',
+            sound: sound,
           ),
         ),
         androidScheduleMode: plan.useExactAlarm
@@ -283,16 +283,13 @@ class NotificationService {
           plan.scheduledAt,
           timezone.local,
         ),
-        notificationDetails: const NotificationDetails(
-          android: AndroidNotificationDetails(
-            _attendanceChannelId,
-            _attendanceChannelName,
-            channelDescription: 'Questions after scheduled classes.',
-            importance: Importance.defaultImportance,
-            priority: Priority.defaultPriority,
-            // UniYaar indigo behind the white notification icon.
-            color: _notificationColor,
-            actions: [
+        notificationDetails: NotificationDetails(
+          android: _androidDetails(
+            channelId: _attendanceChannelId,
+            channelName: _attendanceChannelName,
+            description: 'Questions after scheduled classes.',
+            sound: sound,
+            actions: const [
               AndroidNotificationAction(
                 'present',
                 'Present',
@@ -334,15 +331,12 @@ class NotificationService {
           plan.scheduledAt,
           timezone.local,
         ),
-        notificationDetails: const NotificationDetails(
-          android: AndroidNotificationDetails(
-            'task_reminders',
-            'Task reminders',
-            channelDescription: 'Reminders before tasks and deadlines.',
-            importance: Importance.defaultImportance,
-            priority: Priority.defaultPriority,
-            // UniYaar indigo behind the white notification icon.
-            color: _notificationColor,
+        notificationDetails: NotificationDetails(
+          android: _androidDetails(
+            channelId: 'task_reminders',
+            channelName: 'Task reminders',
+            description: 'Reminders before tasks and deadlines.',
+            sound: sound,
           ),
         ),
         androidScheduleMode: plan.useExactAlarm
@@ -372,20 +366,122 @@ class NotificationService {
           plan.scheduledAt,
           timezone.local,
         ),
-        notificationDetails: const NotificationDetails(
-          android: AndroidNotificationDetails(
-            'bus_reminders',
-            'Bus reminders',
-            channelDescription: 'Reminders before your bus departs.',
-            importance: Importance.defaultImportance,
-            priority: Priority.defaultPriority,
-            // UniYaar indigo behind the white notification icon.
-            color: _notificationColor,
+        notificationDetails: NotificationDetails(
+          android: _androidDetails(
+            channelId: 'bus_reminders',
+            channelName: 'Bus reminders',
+            description: 'Reminders before your bus departs.',
+            sound: sound,
           ),
         ),
         androidScheduleMode: busScheduleMode,
       );
     }
+  }
+
+  /// Removes the "Did you attend?" notification of one class, after the
+  /// student marked it on Today. Example: marking PDC on 21 Dec removes the
+  /// shown question whose payload is {slotId: 12, date: 2026-12-21}.
+  Future<void> dismissAttendancePrompt({
+    required int slotId,
+    required DateTime date,
+  }) async {
+    await _ensureInitialized();
+    final AndroidFlutterLocalNotificationsPlugin? android = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
+    if (android == null) {
+      return;
+    }
+    final String dateKey = calendarDateKey(date);
+    final List<ActiveNotification> shown = await android
+        .getActiveNotifications();
+    for (final ActiveNotification notification in shown) {
+      final int? id = notification.id;
+      final String? payload = notification.payload;
+      if (id == null || payload == null) {
+        continue;
+      }
+      if (id < _attendancePromptStartId || id >= _attendancePromptEndId) {
+        continue;
+      }
+      final Object? decoded = jsonDecode(payload);
+      if (decoded is Map<String, dynamic> &&
+          decoded['slotId'] == slotId &&
+          decoded['date'] == dateKey) {
+        await _plugin.cancel(id: id);
+      }
+    }
+  }
+
+  /// Shows one notification now with [sound], so the student can hear a
+  /// choice in Settings before saving it.
+  Future<void> showTestNotification(String sound) async {
+    await _ensureInitialized();
+    await _plugin.show(
+      id: _testSoundId,
+      title: appName,
+      body: 'This is how UniYaar reminders will sound.',
+      notificationDetails: NotificationDetails(
+        android: _androidDetails(
+          channelId: 'test_sound',
+          channelName: 'Test sound',
+          description: 'The test notification in Settings.',
+          sound: sound,
+        ),
+      ),
+    );
+  }
+
+  /// The saved sound choice; 'default' if it was never set.
+  Future<String> _readSound() async {
+    final String? saved = await _settingsRepo.getString(
+      SettingsKeys.notificationSound,
+    );
+    if (saved == null || !notificationSounds.containsKey(saved)) {
+      return soundDefault;
+    }
+    return saved;
+  }
+
+  /// Android notification settings for one channel and sound.
+  ///
+  /// Android fixes a channel's sound when the channel is first created, so
+  /// each sound gets its own channel: 'class_reminders' (default sound),
+  /// 'class_reminders_ringtone', 'class_reminders_alarm' and
+  /// 'class_reminders_silent'. The sounds are the phone's own, so no sound
+  /// files are shipped with the app.
+  AndroidNotificationDetails _androidDetails({
+    required String channelId,
+    required String channelName,
+    required String description,
+    required String sound,
+    List<AndroidNotificationAction>? actions,
+  }) {
+    AndroidNotificationSound? soundUri;
+    if (sound == soundRingtone) {
+      soundUri = const UriAndroidNotificationSound(
+        'content://settings/system/ringtone',
+      );
+    } else if (sound == soundAlarm) {
+      soundUri = const UriAndroidNotificationSound(
+        'content://settings/system/alarm_alert',
+      );
+    }
+    final bool isDefault = sound == soundDefault;
+    return AndroidNotificationDetails(
+      isDefault ? channelId : '${channelId}_$sound',
+      isDefault ? channelName : '$channelName (${notificationSounds[sound]})',
+      channelDescription: description,
+      importance: Importance.defaultImportance,
+      priority: Priority.defaultPriority,
+      playSound: sound != soundSilent,
+      sound: soundUri,
+      // UniYaar indigo behind the white notification icon.
+      color: _notificationColor,
+      actions: actions,
+    );
   }
 
   Future<void> _ensureInitialized() async {

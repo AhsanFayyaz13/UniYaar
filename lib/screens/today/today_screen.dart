@@ -14,6 +14,7 @@ import '../../logic/attendance.dart';
 import '../../logic/classroom_items.dart';
 import '../../logic/bus_schedule.dart';
 import '../../logic/exams.dart';
+import '../../logic/schedule.dart';
 import '../../logic/semester.dart';
 import '../../logic/time_labels.dart';
 import '../../models/attendance_record.dart';
@@ -63,6 +64,10 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
   NotificationService? _notificationService;
   Future<_TodaySummary>? _todaySummary;
   bool _classroomSyncInProgress = false;
+
+  /// Marked classes whose Present / Absent / Cancelled buttons are shown
+  /// again because the student tapped Change. Key: "slotId|yyyy-MM-dd".
+  final Set<String> _changingAttendance = {};
 
   /// Optional: only the cancelled-class suggestions use it.
   ClassroomRepo? _classroomRepo;
@@ -338,8 +343,15 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
         status: status,
       );
       if (mounted) {
+        setState(() {
+          _changingAttendance.remove(_attendanceKey(scheduledClass));
+        });
         _refresh();
       }
+      await _clearAttendanceNotification(
+        slotId,
+        scheduledClass.occurrence.date,
+      );
     } on AttendanceStorageException catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -348,6 +360,27 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
       }
       debugPrint('Attendance save failed: $error');
     }
+  }
+
+  /// The class is answered, so its "Did you attend?" notification is
+  /// removed from the phone, and later reminders are rebuilt (a marked
+  /// class gets no question). A failure here only affects notifications;
+  /// the attendance is already saved.
+  Future<void> _clearAttendanceNotification(int slotId, DateTime date) async {
+    try {
+      await _notificationService!.dismissAttendancePrompt(
+        slotId: slotId,
+        date: date,
+      );
+      await _notificationService!.rescheduleAll();
+    } catch (error) {
+      debugPrint('Could not update attendance notifications: $error');
+    }
+  }
+
+  String _attendanceKey(ScheduledClass scheduledClass) {
+    return '${scheduledClass.occurrence.slot.id}|'
+        '${calendarDateKey(scheduledClass.occurrence.date)}';
   }
 
   Future<void> _addTask() async {
@@ -980,32 +1013,77 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
                 details.join(' · '),
                 style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
               ),
-              if (scheduledClass.occurrence.slot.source == sourceImport ||
-                  autoPresent) ...[
+              if (scheduledClass.occurrence.slot.source == sourceImport) ...[
                 const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    if (scheduledClass.occurrence.slot.source == sourceImport)
-                      const SourceBadge(label: 'imported'),
-                    if (autoPresent)
-                      Text(
-                        '✓ Present (auto)',
-                        style: TextStyle(color: statusColors.success),
-                      ),
-                  ],
-                ),
+                const SourceBadge(label: 'imported'),
               ],
               if (isClass) ...[
                 const SizedBox(height: 10),
-                _buildAttendanceButtons(scheduledClass),
+                if (attendance == null ||
+                    _changingAttendance.contains(
+                      _attendanceKey(scheduledClass),
+                    ))
+                  _buildAttendanceButtons(scheduledClass)
+                else
+                  _buildAttendanceResult(
+                    scheduledClass,
+                    attendance,
+                    autoPresent,
+                    statusColors,
+                  ),
               ],
             ],
           ),
         ),
       ),
+    );
+  }
+
+  /// The saved answer, e.g. "✓ Present", with a Change link that shows the
+  /// three buttons again to fix a mistake.
+  Widget _buildAttendanceResult(
+    ScheduledClass scheduledClass,
+    AttendanceRecord attendance,
+    bool autoPresent,
+    StatusColors statusColors,
+  ) {
+    final ThemeData theme = Theme.of(context);
+    final String status = attendance.status;
+    final IconData icon;
+    final Color color;
+    final String label;
+    if (status == 'present') {
+      icon = Icons.check_circle;
+      color = statusColors.success;
+      label = autoPresent ? 'Present (auto)' : 'Present';
+    } else if (status == 'absent') {
+      icon = Icons.cancel;
+      color = statusColors.danger;
+      label = 'Absent';
+    } else {
+      icon = Icons.event_busy;
+      color = theme.colorScheme.onSurfaceVariant;
+      label = 'Cancelled';
+    }
+    return Row(
+      children: [
+        Icon(icon, color: color, size: 20),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            label,
+            style: TextStyle(color: color, fontWeight: FontWeight.w600),
+          ),
+        ),
+        TextButton(
+          onPressed: () {
+            setState(() {
+              _changingAttendance.add(_attendanceKey(scheduledClass));
+            });
+          },
+          child: const Text('Change'),
+        ),
+      ],
     );
   }
 
