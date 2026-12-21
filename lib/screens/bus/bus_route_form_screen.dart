@@ -116,7 +116,9 @@ class _BusRouteFormScreenState extends State<BusRouteFormScreen> {
               child: Padding(
                 padding: const EdgeInsets.all(24),
                 child: Text(
-                  'Departures could not be loaded: ${snapshot.error}',
+                  "Departures couldn't be loaded. Your saved data is safe; "
+                  'go back and try again.',
+                  textAlign: TextAlign.center,
                 ),
               ),
             );

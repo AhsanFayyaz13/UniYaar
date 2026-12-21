@@ -9,6 +9,7 @@ import 'package:sqflite/sqflite.dart';
 import '../../logic/timetable.dart';
 import '../../models/day_off.dart';
 import '../../repositories/timetable_editor_repo.dart';
+import '../../widgets/error_state.dart';
 
 class DaysOffScreen extends StatefulWidget {
   const DaysOffScreen({super.key});
@@ -187,27 +188,14 @@ class _DaysOffScreenState extends State<DaysOffScreen> {
   }
 
   Widget _buildError(Object error) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('Days off could not be loaded.'),
-            const SizedBox(height: 8),
-            Text('$error', textAlign: TextAlign.center),
-            const SizedBox(height: 16),
-            FilledButton(
-              onPressed: () {
-                setState(() {
-                  _daysOffFuture = _timetableRepo!.getDaysOff();
-                });
-              },
-              child: const Text('Try again'),
-            ),
-          ],
-        ),
-      ),
+    debugPrint('Days off could not be loaded. $error');
+    return ErrorState(
+      title: 'Days off could not be loaded.',
+      onRetry: () {
+        setState(() {
+          _daysOffFuture = _timetableRepo!.getDaysOff();
+        });
+      },
     );
   }
 

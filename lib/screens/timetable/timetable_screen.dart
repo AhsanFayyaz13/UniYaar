@@ -15,6 +15,7 @@ import '../courses/course_detail_screen.dart';
 import 'days_off_screen.dart';
 import 'timetable_import_screen.dart';
 import '../../widgets/source_badge.dart';
+import '../../widgets/error_state.dart';
 
 class TimetableScreen extends StatefulWidget {
   const TimetableScreen({super.key});
@@ -235,27 +236,14 @@ class _TimetableScreenState extends State<TimetableScreen> {
   }
 
   Widget _buildError(Object error) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('Timetable could not be loaded.'),
-            const SizedBox(height: 8),
-            Text('$error', textAlign: TextAlign.center),
-            const SizedBox(height: 16),
-            FilledButton(
-              onPressed: () {
-                setState(() {
-                  _dataFuture = _loadTimetable();
-                });
-              },
-              child: const Text('Try again'),
-            ),
-          ],
-        ),
-      ),
+    debugPrint('Timetable could not be loaded. $error');
+    return ErrorState(
+      title: 'Timetable could not be loaded.',
+      onRetry: () {
+        setState(() {
+          _dataFuture = _loadTimetable();
+        });
+      },
     );
   }
 

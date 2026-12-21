@@ -102,7 +102,8 @@ void main() {
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
     }
-    await tester.tap(find.text('Skip'));
+    // Classroom is optional: Continue moves on without connecting.
+    await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Finish setup'));
     await tester.pumpAndSettle();
@@ -193,7 +194,8 @@ void main() {
     await tester.tap(find.text('I also plan to import an exam date sheet'));
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Skip'));
+    // Classroom is optional: Continue moves on without connecting.
+    await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Finish setup'));
     await tester.pumpAndSettle();
@@ -239,7 +241,8 @@ void main() {
     await tester.tap(find.text('Add manually'));
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Skip'));
+    // Classroom is optional: Continue moves on without connecting.
+    await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Finish setup'));
     await tester.pumpAndSettle();

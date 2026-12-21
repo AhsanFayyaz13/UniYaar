@@ -16,6 +16,7 @@ import '../../services/classroom_sync_coordinator.dart';
 import '../../services/notification_service.dart';
 import '../../utils/constants.dart';
 import '../../widgets/classroom_connection_card.dart';
+import '../bus/bus_screen.dart';
 import '../setup/app_startup_gate.dart';
 import 'grading_scale_screen.dart';
 import '../../widgets/profile_card.dart';
@@ -426,9 +427,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: Icon(Icons.directions_bus_outlined),
-            title: Text('Bus'),
-            subtitle: Text('Available when Bus features are built.'),
+            leading: const Icon(Icons.directions_bus_outlined),
+            title: const Text('Bus routes'),
+            subtitle: const Text('Your stop, departures and bus reminders.'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (BuildContext context) => const BusScreen(),
+                ),
+              );
+            },
           ),
           ListTile(
             contentPadding: EdgeInsets.zero,

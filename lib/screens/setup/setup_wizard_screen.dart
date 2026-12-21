@@ -205,13 +205,32 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              LinearProgressIndicator(value: (_currentStep + 1) / steps.length),
-              const SizedBox(height: 12),
-              Text(
-                'Step ${_currentStep + 1} of ${steps.length}',
-                style: Theme.of(context).textTheme.labelLarge,
+              // Wraps to two lines when the text is very large.
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                spacing: 12,
+                children: [
+                  Text(
+                    'Step ${_currentStep + 1} of ${steps.length}',
+                    style: Theme.of(context).textTheme.labelLarge,
+                  ),
+                  Text(
+                    _stepNames[_currentStep],
+                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: LinearProgressIndicator(
+                  value: (_currentStep + 1) / steps.length,
+                  minHeight: 8,
+                ),
+              ),
+              const SizedBox(height: 20),
               Expanded(
                 child: SingleChildScrollView(
                   child: AnimatedSwitcher(
@@ -232,6 +251,50 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
     );
   }
 
+  /// Short names of the 7 steps, shown next to "Step N of 7".
+  static const List<String> _stepNames = [
+    'About you',
+    'Semester',
+    'Attendance',
+    'Rules',
+    'Timetable',
+    'Classroom',
+    'Notifications',
+  ];
+
+  /// The same header on every step: an icon, a title and one line saying
+  /// why the step matters.
+  Widget _stepHeader(IconData icon, String title, String subtitle) {
+    final ThemeData theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 20),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          CircleAvatar(
+            radius: 24,
+            backgroundColor: theme.colorScheme.primaryContainer,
+            child: Icon(icon, color: theme.colorScheme.onPrimaryContainer),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: theme.textTheme.headlineSmall),
+                const SizedBox(height: 4),
+                Text(
+                  subtitle,
+                  style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildProfileStep() {
     return Form(
       key: _profileFormKey,
@@ -243,14 +306,20 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
           const SizedBox(height: 16),
           Text(
             'Welcome to UniYaar',
+            textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.headlineSmall,
           ),
           const SizedBox(height: 8),
-          const Text(
+          Text(
             "Let's start with you: your name, degree and which semester "
-            "you're in.",
+            "you're in. It takes about 2 minutes, and everything stays on "
+            'this phone.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 24),
           StudentProfileFields(
             controllers: _profile,
             photoService: widget.photoService,
@@ -266,15 +335,12 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
+          _stepHeader(
+            Icons.calendar_month_outlined,
             'Semester details',
-            style: Theme.of(context).textTheme.headlineSmall,
+            'Set the semester dates so UniYaar can show the right week and '
+                'schedule.',
           ),
-          const SizedBox(height: 8),
-          const Text(
-            'Set the semester dates so UniYaar can show the correct week and schedule.',
-          ),
-          const SizedBox(height: 20),
           TextFormField(
             controller: _semesterNameController,
             decoration: const InputDecoration(labelText: 'Semester name'),
@@ -338,13 +404,15 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('Attendance', style: Theme.of(context).textTheme.headlineSmall),
-        const SizedBox(height: 8),
-        const Text(
-          'Choose the attendance threshold and how you want to record classes.',
+        _stepHeader(
+          Icons.fact_check_outlined,
+          'Attendance',
+          'Choose the attendance rule and how you want to record classes.',
         ),
-        const SizedBox(height: 20),
-        Text('Attendance rule: ${(_attendanceRule * 100).round()}%'),
+        Text(
+          'Attendance rule: ${(_attendanceRule * 100).round()}%',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
         Slider(
           value: _attendanceRule,
           min: minAttendanceRule,
@@ -355,12 +423,14 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
         ),
         const SizedBox(height: 12),
         _selectionCard(
+          icon: Icons.notifications_active_outlined,
           title: 'Ask me after each class',
           detail: 'Get a reminder after class to mark Present, Absent or Cancelled.',
           selected: _attendanceMode == attendanceModeAsk,
           onTap: () => setState(() => _attendanceMode = attendanceModeAsk),
         ),
         _selectionCard(
+          icon: Icons.auto_mode_outlined,
           title: 'Auto-present',
           detail:
               'Every class counts as attended unless you mark it otherwise.',
@@ -368,11 +438,7 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
           onTap: () => setState(() => _attendanceMode = attendanceModeAuto),
         ),
         const SizedBox(height: 8),
-        const Text(
-          "Ask me: after each class you'll get a notification with Present / Absent / Cancelled buttons. "
-          'Auto-present: every class counts as attended unless you mark it otherwise. '
-          'Only use this if you rarely miss classes.',
-        ),
+        _tip('Pick Auto-present only if you rarely miss classes.'),
       ],
     );
   }
@@ -381,16 +447,13 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
+        _stepHeader(
+          Icons.school_outlined,
           'University rules',
-          style: Theme.of(context).textTheme.headlineSmall,
-        ),
-        const SizedBox(height: 8),
-        const Text(
           'Choose a starting preset. You can edit the grading scale later.',
         ),
-        const SizedBox(height: 16),
         _selectionCard(
+          icon: Icons.verified_outlined,
           title: iiuiPresetName,
           detail: 'Grade table, pass marks 50%, attendance more than 75%, marks split 25/25/50.',
           selected: _rulesPreset == presetIiui,
@@ -403,6 +466,7 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
           },
         ),
         _selectionCard(
+          icon: Icons.account_balance_outlined,
           title: hecPresetName,
           detail: 'HEC Uniform Semester System grading and attendance preset.',
           selected: _rulesPreset == presetHec,
@@ -415,6 +479,7 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
           },
         ),
         _selectionCard(
+          icon: Icons.tune,
           title: 'Custom',
           detail: 'Keep the current editable grading scale and attendance settings.',
           selected: _rulesPreset == presetCustom,
@@ -428,13 +493,13 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('Timetable', style: Theme.of(context).textTheme.headlineSmall),
-        const SizedBox(height: 8),
-        const Text(
+        _stepHeader(
+          Icons.table_chart_outlined,
+          'Timetable',
           'Choose how you plan to add classes. You can change this later.',
         ),
-        const SizedBox(height: 16),
         _selectionCard(
+          icon: Icons.upload_file_outlined,
           title: 'Import from Excel/CSV',
           detail:
               'Choose your timetable file and review the classes to import.',
@@ -442,12 +507,14 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
           onTap: () => setState(() => _timetableChoice = 'import'),
         ),
         _selectionCard(
+          icon: Icons.edit_calendar_outlined,
           title: 'Add manually',
           detail: 'Add courses and class times from the Courses tab.',
           selected: _timetableChoice == 'manual',
           onTap: () => setState(() => _timetableChoice = 'manual'),
         ),
         _selectionCard(
+          icon: Icons.skip_next_outlined,
           title: 'Skip for now',
           detail: 'Continue setup without adding classes.',
           selected: _timetableChoice == 'skip',
@@ -469,18 +536,18 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
+        _stepHeader(
+          Icons.cast_for_education_outlined,
           'Google Classroom',
-          style: Theme.of(context).textTheme.headlineSmall,
+          'Optional and read-only: your deadlines become tasks with '
+              'reminders. You can connect later from More.',
         ),
-        const SizedBox(height: 12),
         ClassroomConnectionCard(
           syncCoordinator: context.read<ClassroomSyncCoordinator>(),
           classroomRepo: context.read<ClassroomRepo>(),
           courseRepo: context.read<CourseRepo>(),
           settingsRepo: widget.settingsRepo,
         ),
-        OutlinedButton(onPressed: _continue, child: const Text('Skip')),
       ],
     );
   }
@@ -489,13 +556,13 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('Notifications', style: Theme.of(context).textTheme.headlineSmall),
-        const SizedBox(height: 12),
-        const Text(
-          'UniYaar reminds you before classes, buses and deadlines, and asks after each class whether you attended. '
-          'Allow notifications so this works.',
+        _stepHeader(
+          Icons.notifications_outlined,
+          'Notifications',
+          'UniYaar reminds you before classes, buses and deadlines, and asks '
+              'after each class whether you attended. Allow notifications so '
+              'this works.',
         ),
-        const SizedBox(height: 20),
         FilledButton(
           onPressed: () {
             setState(() {
@@ -505,6 +572,7 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
           },
           child: const Text('Allow'),
         ),
+        const SizedBox(height: 8),
         OutlinedButton(
           onPressed: () => setState(() {
             _permissionFuture = null;
@@ -523,35 +591,46 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
                 );
               }
               if (snapshot.hasError) {
-                return Text(
-                  'Could not request notification permission: ${snapshot.error}',
+                debugPrint('Notification permission failed: ${snapshot.error}');
+                return _tip(
+                  "Couldn't ask for notifications. You can turn them on "
+                  'later in Android settings.',
                 );
               }
-              return Text(
-                snapshot.data == true ? 'Notifications are allowed.' : 'Notifications are off. You can enable them later in Android settings.',
+              return _tip(
+                snapshot.data == true
+                    ? 'Notifications are allowed.'
+                    : 'Notifications are off. You can enable them later in '
+                          'Android settings.',
               );
             },
           )
         else if (_permissionGranted == false)
-          const Text(
-            'Notifications are off. You can enable them later in Android settings.',
+          _tip(
+            'Notifications are off. You can enable them later in Android '
+            'settings.',
           ),
       ],
     );
   }
 
+  /// One choice: an icon, a title and a detail line. The chosen card gets
+  /// a coloured border, a tinted background and a check mark.
   Widget _selectionCard({
+    required IconData icon,
     required String title,
     required String detail,
     required bool selected,
     required VoidCallback onTap,
   }) {
-    final Color color = selected
-        ? Theme.of(context).colorScheme.primary
-        : Colors.transparent;
+    final ColorScheme colors = Theme.of(context).colorScheme;
     return Card(
+      color: selected ? colors.primaryContainer.withValues(alpha: 0.45) : null,
       shape: RoundedRectangleBorder(
-        side: BorderSide(color: color, width: selected ? 2 : 1),
+        side: BorderSide(
+          color: selected ? colors.primary : colors.outlineVariant,
+          width: selected ? 2 : 1,
+        ),
         borderRadius: BorderRadius.circular(appCornerRadius),
       ),
       child: InkWell(
@@ -559,15 +638,50 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.all(16),
-          child: Column(
+          child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title, style: Theme.of(context).textTheme.titleMedium),
-              const SizedBox(height: 4),
-              Text(detail),
+              Icon(icon, color: selected ? colors.primary : null),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: Theme.of(context).textTheme.titleMedium),
+                    const SizedBox(height: 4),
+                    Text(
+                      detail,
+                      style: TextStyle(color: colors.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Icon(
+                selected ? Icons.check_circle : Icons.radio_button_unchecked,
+                color: selected ? colors.primary : colors.outline,
+              ),
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  /// A small info line with an icon, e.g. a hint or a permission result.
+  Widget _tip(String text) {
+    final ColorScheme colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.info_outline, size: 18, color: colors.onSurfaceVariant),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(text, style: TextStyle(color: colors.onSurfaceVariant)),
+          ),
+        ],
       ),
     );
   }
@@ -612,15 +726,21 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
     }
 
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        if (_currentStep > 0)
-          TextButton(onPressed: _back, child: const Text('Back'))
-        else
-          const SizedBox.shrink(),
-        FilledButton(
-          onPressed: _continue,
-          child: Text(_currentStep == _lastStep ? 'Finish setup' : 'Continue'),
+        if (_currentStep > 0) ...[
+          Expanded(
+            child: OutlinedButton(onPressed: _back, child: const Text('Back')),
+          ),
+          const SizedBox(width: 12),
+        ],
+        Expanded(
+          flex: 2,
+          child: FilledButton(
+            onPressed: _continue,
+            child: Text(
+              _currentStep == _lastStep ? 'Finish setup' : 'Continue',
+            ),
+          ),
         ),
       ],
     );

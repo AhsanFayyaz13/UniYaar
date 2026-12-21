@@ -14,6 +14,7 @@ import '../../logic/bus_schedule.dart';
 import '../../widgets/bus_schedule_card.dart';
 import 'bus_import_screen.dart';
 import 'bus_route_form_screen.dart';
+import '../../widgets/error_state.dart';
 
 class BusScreen extends StatefulWidget {
   const BusScreen({super.key});
@@ -361,27 +362,14 @@ class _BusScreenState extends State<BusScreen> {
   }
 
   Widget _buildError(Object error) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('Bus routes could not be loaded.'),
-            const SizedBox(height: 8),
-            Text('$error', textAlign: TextAlign.center),
-            const SizedBox(height: 16),
-            FilledButton(
-              onPressed: () {
-                setState(() {
-                  _dataFuture = _loadRoutes();
-                });
-              },
-              child: const Text('Try again'),
-            ),
-          ],
-        ),
-      ),
+    debugPrint('Bus routes could not be loaded. $error');
+    return ErrorState(
+      title: 'Bus routes could not be loaded.',
+      onRetry: () {
+        setState(() {
+          _dataFuture = _loadRoutes();
+        });
+      },
     );
   }
 
