@@ -1,5 +1,7 @@
 # UniYaar: instructions for Claude Code
 
+Docs, the reference parser and the website pages live outside the repo in `D:\ALL Projects\UniYaar-extras\` (moved 21 Dec 2026). Keep non-app files there.
+
 ## What this project is
 **UniYaar** (tagline: "Your uni ka yaar"). Use the app name UniYaar in the UI, the Android label and every user-facing text.
 
@@ -14,7 +16,7 @@ Money, focus timer and prayer times are optional (Could).
 
 MAD course semester project, due 21 Dec 2026, group of 3, working in **three parallel tracks** (SPEC §17).
 
-**Read `docs/SPEC.md` before planning any phase.** It's the single source of truth: features (§3), formulas and rules (§6), schema (§7), architecture (§8), packages (§9), notices (§12), tests (§14) and build plan (§17).
+**Read `../UniYaar-extras/docs/SPEC.md` before planning any phase.** It's the single source of truth: features (§3), formulas and rules (§6), schema (§7), architecture (§8), packages (§9), notices (§12), tests (§14) and build plan (§17).
 
 ## Hard constraints
 - Every group member must be able to explain every line in a viva. Write simple, readable code: no clever one-liners, no unnecessary abstraction.
@@ -24,7 +26,7 @@ MAD course semester project, due 21 Dec 2026, group of 3, working in **three par
 - **All parsing, mapping and formulas live in `lib/logic/` as pure functions** (no Flutter, DB or network imports), with unit tests in `test/`. This covers: attendance, grades, gpa, semester, schedule, timetable_parser, exam_sheet_parser, classroom_mapper, bus.
 - **Importers are test-first against the real files.**
   - `test/fixtures/` holds the university's real timetable and midterm date sheet, plus `expected_iiui_fcit_fall2026.json`.
-  - `tools/reference_parser/ref_parser.py` is a readable Python reference of the same rules (SPEC §6.8 and §6.12); read it when porting to Dart, but don't ship it.
+  - `../UniYaar-extras/tools/reference_parser/ref_parser.py` is a readable Python reference of the same rules (SPEC §6.8 and §6.12); read it when porting to Dart, but don't ship it.
   - Build the import screens only after `timetable_parser` and `exam_sheet_parser` reproduce the expected JSON.
 - **University rules come from SPEC §6.0 (IIUI official regulations).** Use its numbers exactly (grade table, pass 50%, attendance more than 75%, marks split 25/25/50). Don't invent or "fix" a rule; if something seems wrong, ask me.
 - Notifications:
@@ -63,7 +65,7 @@ Screen → Provider → Repository → SQLite. External sources (Excel, Classroo
   1. Run `flutter analyze` and `flutter test`, and fix any issues.
   2. List the files you created or changed.
   3. Tell me exactly how to test it on my phone, using the steps in SPEC §14.
-- When I say **"explain this phase"**: append a plain-English section to `docs/report-notes.md` covering the screens built (purpose, widgets, file), the tables read and written, the key logic step by step with a worked example, and which standard from SPEC §15 applies. Write it so a student can present it in a viva and paste it into the report.
+- When I say **"explain this phase"**: append a plain-English section to `../UniYaar-extras/docs/report-notes.md` covering the screens built (purpose, widgets, file), the tables read and written, the key logic step by step with a worked example, and which standard from SPEC §15 applies. Write it so a student can present it in a viva and paste it into the report.
 
 ## Commands
 - `flutter pub get` / `flutter pub add <package>`

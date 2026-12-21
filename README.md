@@ -16,12 +16,9 @@ All data stays on the phone (SQLite). There is no backend.
 
 ## Docs
 
-- [`docs/SPEC.md`](docs/SPEC.md): features, rules, schema and build plan (the
-  source of truth).
-- [`docs/START_HERE.md`](docs/START_HERE.md): laptop setup and the daily plan.
-- [`docs/report-notes.md`](docs/report-notes.md): notes for the report and viva.
-- [`docs/PRIVACY_POLICY.md`](docs/PRIVACY_POLICY.md): privacy policy.
-- [`CLAUDE.md`](CLAUDE.md): rules for working on the code.
+The spec, report notes, privacy policy and the Python reference parser are
+kept outside this repository, in the `UniYaar-extras` folder next to the
+project. [`CLAUDE.md`](CLAUDE.md) has the rules for working on the code.
 
 ## Commands
 
