@@ -36,6 +36,7 @@ import 'package:uniyaar/screens/courses/course_detail_screen.dart';
 import 'package:uniyaar/screens/home_shell.dart';
 import 'package:uniyaar/screens/timetable/days_off_screen.dart';
 import 'package:uniyaar/screens/timetable/timetable_screen.dart';
+import 'package:uniyaar/screens/today/today_screen.dart';
 import 'package:uniyaar/services/bus_schedule_service.dart';
 import 'package:uniyaar/services/classroom_service.dart';
 import 'package:uniyaar/services/classroom_sync_coordinator.dart';
@@ -68,6 +69,134 @@ void main() {
   tearDownAll(() async {
     await AppDatabase.close();
   });
+
+  testWidgets('Today shows the nearest deadline only once', (tester) async {
+    await tester.pumpWidget(
+      _withRealRepos(testApp(1, Brightness.light, const HomeShell())),
+    );
+    await tester.pumpAndSettle();
+    expect(await _scrollUntilFound(tester, 'Assignment 3'), isTrue);
+    expect(find.textContaining('Assignment 3'), findsOneWidget);
+  });
+
+  testWidgets('Today saves an overdue task, undoes it and updates Tasks', (
+    tester,
+  ) async {
+    final TaskRepo repo = TaskRepo();
+    final int id = await repo.saveTask(
+      Task(
+        kind: 'project',
+        title: 'Lab report',
+        dueAt: DateTime.now()
+            .subtract(const Duration(hours: 1))
+            .toIso8601String(),
+      ),
+    );
+    await tester.pumpWidget(
+      _withRealRepos(testApp(1, Brightness.light, const HomeShell())),
+    );
+    await tester.pumpAndSettle();
+    expect(await _scrollUntilFound(tester, 'Lab report'), isTrue);
+    final Finder done = find.byTooltip('Mark Lab report done');
+    await tester.ensureVisible(done);
+    await tester.tap(done);
+    await tester.pumpAndSettle();
+    expect((await repo.getTasks(done: true)).single.id, id);
+    expect(find.text('Lab report'), findsNothing);
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(await repo.getTasks(done: true), isEmpty);
+    expect(find.text('Lab report'), findsOneWidget);
+
+    await tester.ensureVisible(done);
+    await tester.tap(done);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Tasks'));
+    await tester.pumpAndSettle();
+    expect(find.text('Lab report'), findsNothing);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(find.text('Lab report'), findsOneWidget);
+  });
+
+  testWidgets('Today links straight to the weekly timetable', (tester) async {
+    await tester.pumpWidget(
+      _withRealRepos(testApp(1, Brightness.light, const TodayScreen())),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Open timetable'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TimetableScreen), findsOneWidget);
+  });
+
+  testWidgets(
+    'Today changes from next to live to finished and opens the course',
+    (tester) async {
+      DateTime now = DateTime(2026, 12, 21, 13, 44);
+      await tester.pumpWidget(
+        _withRealRepos(
+          testApp(1, Brightness.light, TodayScreen(now: () => now)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('in 1 min'), findsOneWidget);
+      // The meter below the schedule also shows the course name.
+      expect(find.textContaining(longRoom), findsOneWidget);
+      expect(find.textContaining('19:30'), findsNothing);
+      now = DateTime(2026, 12, 21, 13, 45);
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pumpAndSettle();
+      expect(find.text('In class'), findsOneWidget);
+      expect(find.textContaining('19:30'), findsOneWidget);
+      await tester.tap(find.text(savedCourse.displayName).first);
+      await tester.pumpAndSettle();
+      expect(find.byType(CourseDetailScreen), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      now = DateTime(2026, 12, 21, 15, 35);
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pumpAndSettle();
+      expect(find.text('Finished'), findsOneWidget);
+      expect(find.text('In class'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Today lists an upcoming exam once, and stops old marks prompts',
+    (tester) async {
+      final DateTime now = DateTime(2026, 12, 25, 11);
+      await TaskRepo().saveTask(
+        Task(
+          courseId: savedCourse.id,
+          kind: 'mid',
+          title: 'PDC mid',
+          dueAt: '2026-10-27T16:00:00',
+          source: sourceImport,
+        ),
+      );
+      await TaskRepo().saveTask(
+        const Task(
+          kind: 'final',
+          title: 'Lab exam',
+          dueAt: '2026-12-26T14:00:00',
+          location: 'Room 21',
+        ),
+      );
+      tester.view.physicalSize = const Size(440, 1800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        _withRealRepos(
+          testApp(1, Brightness.light, TodayScreen(now: () => now)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Lab exam'), findsOneWidget);
+      expect(find.textContaining('Room 21'), findsOneWidget);
+      expect(find.textContaining('PDC mid'), findsNothing);
+      expect(find.text('Add marks'), findsNothing);
+    },
+  );
 
   final Map<String, Widget Function()> screens = {
     'Bus': () => const BusScreen(),

@@ -1,7 +1,4 @@
-// Today tab (US-6): greeting, date and semester week bar, exam countdown,
-// "Add your marks" prompts, the next class card, today's classes with
-// Present / Absent / Cancelled buttons, tasks due soon, bus, attendance
-// meters (short courses first) and a "+" button to add a task.
+// Today (US-6): live class and bus information, attendance and deadlines.
 
 import 'dart:async';
 
@@ -16,8 +13,7 @@ import '../../logic/bus_schedule.dart';
 import '../../logic/exams.dart';
 import '../../logic/schedule.dart';
 import '../../logic/semester.dart';
-import '../../logic/time_labels.dart';
-import '../../models/attendance_record.dart';
+import '../../logic/today.dart';
 import '../../models/classroom_item.dart';
 import '../../models/component.dart';
 import '../../models/course.dart';
@@ -34,19 +30,34 @@ import '../../services/bus_schedule_service.dart';
 import '../../services/classroom_sync_coordinator.dart';
 import '../../services/notification_service.dart';
 import '../../utils/constants.dart';
-import '../../utils/theme.dart';
 import '../../widgets/attendance_meter_card.dart';
-import '../../widgets/bus_schedule_card.dart';
 import '../../widgets/error_state.dart';
 import '../../widgets/profile_avatar.dart';
 import '../../widgets/section_header.dart';
-import '../../widgets/source_badge.dart';
+import '../bus/bus_screen.dart';
+import '../courses/course_detail_screen.dart';
 import '../grades/add_marks_sheet.dart';
 import '../settings/profile_screen.dart';
 import '../tasks/task_form_screen.dart';
+import '../timetable/timetable_screen.dart';
+import 'today_class_card.dart';
+import 'today_deadlines.dart';
 
 class TodayScreen extends StatefulWidget {
-  const TodayScreen({super.key});
+  final DateTime Function() now;
+  final bool active;
+  final VoidCallback? onViewTasks;
+  final VoidCallback? onTasksChanged;
+  final VoidCallback? onCoursesChanged;
+
+  const TodayScreen({
+    super.key,
+    this.now = DateTime.now,
+    this.active = true,
+    this.onViewTasks,
+    this.onTasksChanged,
+    this.onCoursesChanged,
+  });
 
   @override
   State<TodayScreen> createState() => _TodayScreenState();
@@ -64,6 +75,10 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
   NotificationService? _notificationService;
   Future<_TodaySummary>? _todaySummary;
   bool _classroomSyncInProgress = false;
+  Timer? _clock;
+  late DateTime _now;
+  DateTime? _nextEnd;
+  final Set<int> _savingTasks = {};
 
   /// Marked classes whose Present / Absent / Cancelled buttons are shown
   /// again because the student tapped Change. Key: "slotId|yyyy-MM-dd".
@@ -79,6 +94,46 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _now = widget.now();
+    _scheduleTick();
+  }
+
+  // Only refresh the labels each minute. Re-read SQLite at midnight and
+  // when a class ends, so auto-present can fill in the finished class.
+  void _scheduleTick() {
+    _clock?.cancel();
+    if (!widget.active) {
+      return;
+    }
+    final DateTime now = widget.now();
+    final DateTime next = DateTime(
+      now.year,
+      now.month,
+      now.day,
+      now.hour,
+      now.minute + 1,
+    );
+    _clock = Timer(next.difference(now), () {
+      final DateTime time = widget.now();
+      final bool newDay = !DateUtils.isSameDay(_now, time);
+      if (newDay || (_nextEnd != null && !time.isBefore(_nextEnd!))) {
+        _refresh(reschedule: newDay);
+      } else {
+        setState(() => _now = time);
+      }
+      _scheduleTick();
+    });
+  }
+
+  @override
+  void didUpdateWidget(TodayScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active != oldWidget.active) {
+      _scheduleTick();
+      if (widget.active) {
+        _todaySummary = _loadToday();
+      }
+    }
   }
 
   @override
@@ -114,38 +169,44 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && mounted) {
-      setState(() {
-        _todaySummary = _loadToday();
-      });
+    _clock?.cancel();
+    if (state == AppLifecycleState.resumed && mounted && widget.active) {
+      _scheduleTick();
+      _refresh();
     }
   }
 
   @override
   void dispose() {
+    _clock?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
-  Future<_TodaySummary> _loadToday() async {
-    final DateTime now = DateTime.now();
-    _startClassroomSync();
-    final NotificationService notificationService = _notificationService!;
+  Future<_TodaySummary> _loadToday({bool reschedule = true}) async {
+    final DateTime now = widget.now();
+    _now = now;
+    if (reschedule) {
+      _startClassroomSync();
+    }
     final TimetableRepo timetableRepo = _timetableRepo!;
     final AttendanceRepo attendanceRepo = _attendanceRepo!;
     await attendanceRepo.materializeAutoPresent(now);
-    await notificationService.initialize();
-    await notificationService.rescheduleAll(now: now);
+    if (reschedule) {
+      await _updateReminders(now);
+    }
     final DaySchedule schedule = await timetableRepo.getDaySchedule(now);
+    _nextEnd = null;
+    for (final ScheduledClass item in schedule.classes) {
+      final DateTime end = item.occurrence.endsAt;
+      if (end.isAfter(now) && (_nextEnd == null || end.isBefore(_nextEnd!))) {
+        _nextEnd = end;
+      }
+    }
     final List<CourseAttendance> meters = await attendanceRepo
         .getCourseMeters();
     final List<BusDayPlan> busWeek = await _busScheduleService!.loadWeek(now);
-    final List<Task> dueTasks = await _taskRepo!.getDueWithin(
-      now,
-      now.add(const Duration(days: 3)),
-    );
-    // The very next deadline, even if it is more than 3 days away.
-    final Task? nextDue = await _taskRepo!.getNextDue(now);
+    final List<Task> tasks = await _taskRepo!.getTasks(done: false);
     final List<Course> courses = await _courseRepo!.getCourses();
     final Map<int, String> courseNames = {
       for (final Course course in courses)
@@ -155,15 +216,29 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
     final List<_CancelHint> cancelHints = await _loadCancelHints(now, schedule);
     return _TodaySummary(
       cancelHints: cancelHints,
-      now: now,
       schedule: schedule,
       meters: meters,
       busWeek: busWeek,
-      dueTasks: dueTasks,
-      nextDue: nextDue,
+      tasks: tasks,
       courseNames: courseNames,
       extras: extras,
     );
+  }
+
+  Future<void> _updateReminders(DateTime now) async {
+    try {
+      await _notificationService!.rescheduleAll(now: now);
+    } catch (error) {
+      // An unavailable Android notification service must not hide local data.
+      debugPrint('Could not update Today reminders: $error');
+      if (mounted && widget.active) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text("Couldn't update reminders. Pull down to retry."),
+          ),
+        );
+      }
+    }
   }
 
   /// US-17: today's classes not marked yet whose Classroom class posted an
@@ -224,7 +299,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
       final List<_MarksPrompt> prompts = [];
       for (final Task exam in exams) {
         final int? courseId = exam.courseId;
-        if (courseId == null || !examIsOver(exam, now)) {
+        if (courseId == null || !showMarksPrompt(exam, now)) {
           continue;
         }
         // New courses get the IIUI split here too, so a Mid component exists.
@@ -287,9 +362,8 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
     try {
       final bool synced = await _classroomSyncCoordinator!.syncIfDue();
       if (synced && mounted) {
-        setState(() {
-          _todaySummary = _loadToday();
-        });
+        widget.onTasksChanged?.call();
+        await _refresh(reschedule: false);
       }
     } catch (error) {
       // The automatic sync is silent: a problem is shown on the Classroom
@@ -314,8 +388,8 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
 
   /// Reloads everything on Today. Returns when loading is done, so
   /// pull-to-refresh can hide its spinner at the right time.
-  Future<void> _refresh() async {
-    final Future<_TodaySummary> next = _loadToday();
+  Future<void> _refresh({bool reschedule = true}) async {
+    final Future<_TodaySummary> next = _loadToday(reschedule: reschedule);
     setState(() {
       _todaySummary = next;
     });
@@ -346,7 +420,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
         setState(() {
           _changingAttendance.remove(_attendanceKey(scheduledClass));
         });
-        _refresh();
+        _refresh(reschedule: false);
       }
       await _clearAttendanceNotification(
         slotId,
@@ -383,14 +457,80 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
         '${calendarDateKey(scheduledClass.occurrence.date)}';
   }
 
-  Future<void> _addTask() async {
+  Future<void> _openSchedulePage(Widget page) async {
+    await Navigator.of(context)
+        .push<void>(MaterialPageRoute<void>(builder: (_) => page));
+    if (mounted) {
+      if (page is CourseDetailScreen || page is TimetableScreen) {
+        widget.onCoursesChanged?.call();
+        widget.onTasksChanged?.call();
+      }
+      await _refresh(reschedule: false);
+    }
+  }
+
+  Future<void> _openTask([Task? task]) async {
+    if (task?.source == sourceClassroom && task?.link != null) {
+      await _openTaskLink(task!);
+      return;
+    }
     final bool? saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
-        builder: (BuildContext context) => const TaskFormScreen(),
+        builder: (BuildContext context) => TaskFormScreen(task: task),
       ),
     );
     if (saved == true && mounted) {
-      await _refresh();
+      widget.onTasksChanged?.call();
+      await _refresh(reschedule: false);
+    }
+  }
+
+  Future<void> _setTaskDone(Task task, bool done) async {
+    final int? id = task.id;
+    if (!mounted ||
+        task.source != sourceManual ||
+        id == null ||
+        _savingTasks.contains(id)) {
+      return;
+    }
+    setState(() => _savingTasks.add(id));
+    try {
+      await _taskRepo!.setDone(id, done);
+    } catch (error) {
+      debugPrint('Could not update the task: $error');
+      if (mounted) {
+        setState(() => _savingTasks.remove(id));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Couldn't update the task.")),
+        );
+      }
+      return;
+    }
+    // Let the list reload straight away, but finish cancelling reminders
+    // before offering Undo, which schedules them again.
+    final Future<void> reminders = _updateReminders(widget.now());
+    if (!mounted) {
+      return;
+    }
+    widget.onTasksChanged?.call();
+    await _refresh(reschedule: false);
+    await reminders;
+    if (!mounted) {
+      return;
+    }
+    setState(() => _savingTasks.remove(id));
+    if (done) {
+      final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          content: const Text('Task completed'),
+          action: SnackBarAction(
+            label: 'Undo',
+            onPressed: () => _setTaskDone(task, false),
+          ),
+        ),
+      );
     }
   }
 
@@ -401,6 +541,11 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
         title: const Text('Today'),
         actions: [
           IconButton(
+            tooltip: 'Open timetable',
+            onPressed: () => _openSchedulePage(const TimetableScreen()),
+            icon: const Icon(Icons.calendar_month_outlined),
+          ),
+          IconButton(
             tooltip: 'Refresh today and reminders',
             onPressed: _refresh,
             icon: const Icon(Icons.refresh),
@@ -410,7 +555,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
       // The "+" button from US-6: adds a task.
       floatingActionButton: FloatingActionButton(
         tooltip: 'Add task',
-        onPressed: _addTask,
+        onPressed: () => _openTask(),
         child: const Icon(Icons.add),
       ),
       body: FutureBuilder<_TodaySummary>(
@@ -457,6 +602,10 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
 
   Widget _buildSummary(BuildContext context, _TodaySummary summary) {
     final ScheduledClass? nextClass = _findNextClass(summary);
+    final List<ScheduledClass> otherClasses = summary.schedule.classes
+        .where((item) => item != nextClass)
+        .toList();
+    final TodayDeadlines deadlines = todayDeadlines(summary.tasks, _now);
     final _TodayExtras extras = summary.extras;
 
     // Short courses first, so attendance alerts are at the top.
@@ -472,44 +621,54 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
       children: [
         _buildHeader(context, summary),
-        _buildExamChips(context, summary),
-        for (final _CancelHint hint in summary.cancelHints)
-          _buildCancelHintCard(context, hint),
-        for (final _MarksPrompt prompt in extras.marksPrompts)
-          _buildMarksPromptCard(context, prompt, summary.courseNames),
         const SizedBox(height: 12),
-        _buildNextClassCard(context, nextClass, summary.now),
-        const SectionHeader(title: "Today's classes"),
-        if (summary.schedule.classes.isEmpty)
+        if (nextClass != null)
+          _classCard(nextClass, featured: true)
+        else if (summary.schedule.classes.isEmpty)
           _buildQuietCard(
             context,
             Icons.weekend_outlined,
             'No classes scheduled today.',
           )
         else
-          for (final ScheduledClass scheduledClass in summary.schedule.classes)
-            _buildClassCard(context, scheduledClass, summary.now),
-        const SectionHeader(title: 'Due in the next 3 days'),
-        if (summary.nextDue != null) _buildNextDue(context, summary),
-        if (summary.dueTasks.isEmpty)
           _buildQuietCard(
             context,
-            Icons.task_alt,
-            'No tasks due in the next 3 days.',
-          )
-        else
-          for (final Task task in summary.dueTasks)
-            _buildDueTaskCard(context, task, summary),
-        const SectionHeader(title: 'Bus'),
-        BusScheduleCard(
-          week: summary.busWeek,
-          todayOnly: true,
-          margin: const EdgeInsets.symmetric(vertical: 4),
+            Icons.check_circle_outline,
+            'No more classes today.',
+          ),
+        _buildBus(context, summary.busWeek),
+        for (final _CancelHint hint in summary.cancelHints)
+          _buildCancelHintCard(context, hint),
+        _buildExamChips(context, summary, deadlines),
+        if (otherClasses.isNotEmpty) ...[
+          SectionHeader(
+            title: nextClass == null ? "Today's classes" : 'Also today',
+          ),
+          for (final ScheduledClass item in otherClasses) _classCard(item),
+        ],
+        TodayDeadlineList(
+          deadlines: deadlines,
+          now: _now,
+          courseNames: summary.courseNames,
+          saving: _savingTasks,
+          onViewTasks: widget.onViewTasks,
+          onOpen: _openTask,
+          onComplete: (task) => _setTaskDone(task, true),
         ),
+        for (final _MarksPrompt prompt in extras.marksPrompts)
+          _buildMarksPromptCard(context, prompt, summary.courseNames),
         if (meters.isNotEmpty) ...[
           const SectionHeader(title: 'Attendance'),
           for (final CourseAttendance courseAttendance in meters)
-            AttendanceMeterCard(courseAttendance: courseAttendance),
+            InkWell(
+              onTap: () => _openSchedulePage(
+                CourseDetailScreen(
+                  course: courseAttendance.course,
+                  initialTab: 1,
+                ),
+              ),
+              child: AttendanceMeterCard(courseAttendance: courseAttendance),
+            ),
         ],
       ],
     );
@@ -519,11 +678,8 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
   /// semester we are (US-6).
   Widget _buildHeader(BuildContext context, _TodaySummary summary) {
     final ThemeData theme = Theme.of(context);
-    final String date = DateFormat('EEEE, d MMMM').format(summary.now);
-    final int week = semesterWeekNumber(
-      summary.now,
-      summary.schedule.semesterStart,
-    );
+    final String date = DateFormat('EEEE, d MMMM').format(_now);
+    final int week = semesterWeekNumber(_now, summary.schedule.semesterStart);
     final int totalWeeks = semesterWeekCount(
       summary.schedule.semesterStart,
       summary.schedule.semesterEnd,
@@ -540,42 +696,63 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (name.isNotEmpty)
-          Row(
-            children: [
-              // Tap the photo to edit About you.
-              InkWell(
-                customBorder: const CircleBorder(),
-                onTap: _openProfile,
-                child: ProfileAvatar(
-                  photoPath: summary.extras.studentPhoto,
-                  name: name,
+        Row(
+          children: [
+            if (name.isNotEmpty) ...[
+              Semantics(
+                label: 'Edit profile',
+                button: true,
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: _openProfile,
+                  child: ProfileAvatar(
+                    photoPath: summary.extras.studentPhoto,
+                    name: name,
+                  ),
                 ),
               ),
               const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  'Assalam o Alaikum, $name',
-                  style: theme.textTheme.headlineSmall,
-                ),
-              ),
             ],
-          ),
-        Text(
-          date,
-          style: name.isEmpty
-              ? theme.textTheme.headlineSmall
-              : theme.textTheme.titleMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (name.isNotEmpty)
+                    Text(
+                      'Assalam o Alaikum, $name',
+                      style: theme.textTheme.titleLarge,
+                    ),
+                  Text(
+                    date,
+                    style: name.isEmpty
+                        ? theme.textTheme.headlineSmall
+                        : theme.textTheme.bodyMedium?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
-        const SizedBox(height: 10),
-        // Text above the bar (not beside it), so it fits at any text size.
-        Text('Week $week of $totalWeeks', style: theme.textTheme.labelLarge),
-        const SizedBox(height: 6),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(4),
-          child: LinearProgressIndicator(value: progress, minHeight: 6),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Flexible(
+              child: Text(
+                'Week $week of $totalWeeks',
+                style: theme.textTheme.labelLarge,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              flex: 2,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(value: progress, minHeight: 6),
+              ),
+            ),
+          ],
         ),
       ],
     );
@@ -583,13 +760,20 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
 
   /// Exam countdown chips (US-14): the next exam, and "Finals expected from"
   /// when no finals task exists yet (IIUI week 17, SPEC §6.0).
-  Widget _buildExamChips(BuildContext context, _TodaySummary summary) {
+  Widget _buildExamChips(
+    BuildContext context,
+    _TodaySummary summary,
+    TodayDeadlines deadlines,
+  ) {
     final ColorScheme colors = Theme.of(context).colorScheme;
     final List<Widget> chips = [];
     final Task? exam = summary.extras.nextExam;
-    if (exam != null) {
+    // Exams in Deadlines already have their own countdown and room.
+    if (exam != null &&
+        !deadlines.upcoming.any((task) => task.id == exam.id) &&
+        deadlines.nextLater?.id != exam.id) {
       final DateTime due = DateTime.parse(exam.dueAt);
-      final int days = daysUntil(summary.now, due);
+      final int days = daysUntil(_now, due);
       final String course = exam.courseId == null
           ? exam.title
           : summary.courseNames[exam.courseId] ?? exam.title;
@@ -654,29 +838,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
     );
   }
 
-  /// "Next due in 5 days · Assignment 3 · Wed 23 Dec", above the due list.
-  Widget _buildNextDue(BuildContext context, _TodaySummary summary) {
-    final ColorScheme colors = Theme.of(context).colorScheme;
-    final Task task = summary.nextDue!;
-    final DateTime due = DateTime.parse(task.dueAt);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: _buildInfoPill(
-          icon: Icons.upcoming_outlined,
-          text:
-              '${nextDueLabel(due, summary.now)} · ${task.title} · '
-              '${DateFormat('EEE d MMM').format(due)}',
-          background: colors.primaryContainer,
-          foreground: colors.onPrimaryContainer,
-        ),
-      ),
-    );
-  }
-
-  /// SPEC §12 "Add your marks card", word for word.
-  /// "Mark today's MAD class as cancelled?" with the announcement under it.
+  /// A Classroom cancellation always needs the student's confirmation.
   Widget _buildCancelHintCard(BuildContext context, _CancelHint hint) {
     final ColorScheme colors = Theme.of(context).colorScheme;
     return Card(
@@ -801,370 +963,87 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildDueTaskCard(
-    BuildContext context,
-    Task task,
-    _TodaySummary summary,
-  ) {
-    final StatusColors status = StatusColors.of(context);
-    final ColorScheme colors = Theme.of(context).colorScheme;
-    final String? courseName = task.courseId == null
-        ? null
-        : summary.courseNames[task.courseId];
-    final String subtitle = [?courseName, task.kind].join(' · ');
-    final bool fromClassroom = task.source == sourceClassroom;
-    final DueLabel due = dueLabel(DateTime.parse(task.dueAt), summary.now);
-    final Color dueColor = switch (due.urgency) {
-      DueUrgency.overdue => status.danger,
-      DueUrgency.soon => status.warning,
-      DueUrgency.later => colors.onSurfaceVariant,
-    };
-    final SourceBadge? badge = SourceBadge.forSource(task.source);
-
-    return Card(
-      child: ListTile(
-        leading: Icon(
-          fromClassroom ? Icons.school_outlined : Icons.assignment_outlined,
-          semanticLabel: fromClassroom ? 'From Google Classroom' : 'Task',
-        ),
-        title: Text(task.title),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(subtitle),
-            const SizedBox(height: 2),
-            Text(
-              due.text,
-              style: TextStyle(color: dueColor, fontWeight: FontWeight.w600),
-            ),
-            if (badge != null) ...[const SizedBox(height: 6), badge],
-          ],
-        ),
-        onTap: task.link == null ? null : () => _openTaskLink(task),
-      ),
-    );
-  }
-
   Future<void> _openTaskLink(Task task) async {
-    final String? link = task.link;
-    final Uri? uri = link == null ? null : Uri.tryParse(link);
-    if (uri == null || !await launchUrl(uri)) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("Couldn't open this Classroom task.")),
-        );
+    final Uri? uri = Uri.tryParse(task.link!);
+    try {
+      if (uri != null && uri.scheme == 'https' && await launchUrl(uri)) {
+        return;
       }
+    } catch (error) {
+      debugPrint('Could not open Classroom: $error');
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Couldn't open this Classroom task.")),
+      );
     }
   }
 
   ScheduledClass? _findNextClass(_TodaySummary summary) {
     for (final ScheduledClass scheduledClass in summary.schedule.classes) {
       if (scheduledClass.attendance?.status != 'cancelled' &&
-          summary.now.isBefore(scheduledClass.occurrence.endsAt)) {
+          _now.isBefore(scheduledClass.occurrence.endsAt)) {
         return scheduledClass;
       }
     }
     return null;
   }
 
-  /// The big "Next class" card at the top, in the course's colour, with a
-  /// countdown ("in 12 min" or "Now"), time, room and teacher (US-6).
-  Widget _buildNextClassCard(
-    BuildContext context,
-    ScheduledClass? scheduledClass,
-    DateTime now,
-  ) {
+  Widget _buildBus(BuildContext context, List<BusDayPlan> week) {
+    final List<BusTripPlan> trips = todayBusTrips(week, _now);
     final ThemeData theme = Theme.of(context);
-    if (scheduledClass == null) {
-      return _buildQuietCard(
-        context,
-        Icons.check_circle_outline,
-        'No more classes today.',
-      );
-    }
-
-    final Color courseColor = Color(scheduledClass.course.color);
-    final DateTime start = scheduledClass.occurrence.startsAt;
-    final DateTime end = scheduledClass.occurrence.endsAt;
-    final String countdown = countdownLabel(start.difference(now));
-    final List<String> details = [
-      '${_time(start)}–${_time(end)}',
-      ?scheduledClass.room,
-      ?scheduledClass.teacher,
-    ];
-
+    final String direction = trips.isEmpty
+        ? 'Bus for today'
+        : trips.first.toCampus
+        ? 'Bus to campus'
+        : 'Bus home';
     return Card(
       clipBehavior: Clip.antiAlias,
-      child: _CourseStripe(
-        color: courseColor,
-        width: 6,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+      child: ListTile(
+        onTap: () => _openSchedulePage(const BusScreen()),
+        leading: Icon(
+          Icons.directions_bus_outlined,
+          color: theme.colorScheme.primary,
+        ),
+        trailing: const Icon(Icons.chevron_right),
+        title: Text(
+          trips.length == 1
+              ? '$direction · ${trips.first.departure.time}'
+              : direction,
+        ),
+        subtitle: trips.isEmpty
+            ? const Text('No upcoming trip. View routes.')
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: Text(
-                      'Next class',
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
+                  for (final BusTripPlan trip in trips) ...[
+                    Text(
+                      [
+                        if (trips.length > 1) trip.departure.time,
+                        trip.departure.stop,
+                        trip.route.name,
+                      ].join(' · '),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  // Flexible so the countdown wraps instead of overflowing
-                  // with very large text.
-                  Flexible(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.primaryContainer,
-                        borderRadius: BorderRadius.circular(appCornerRadius),
-                      ),
-                      child: Text(
-                        countdown,
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          color: theme.colorScheme.onPrimaryContainer,
-                        ),
-                      ),
-                    ),
-                  ),
+                    if (trip.mayBeLate) const Text('You may be late'),
+                  ],
                 ],
               ),
-              const SizedBox(height: 6),
-              Text(
-                scheduledClass.displayName,
-                style: theme.textTheme.headlineSmall,
-              ),
-              const SizedBox(height: 4),
-              Text(details.join(' · ')),
-            ],
-          ),
-        ),
       ),
     );
   }
 
-  Widget _buildClassCard(
-    BuildContext context,
-    ScheduledClass scheduledClass,
-    DateTime now,
-  ) {
-    final ThemeData theme = Theme.of(context);
-    final StatusColors statusColors = StatusColors.of(context);
-    final AttendanceRecord? attendance = scheduledClass.attendance;
-    final bool cancelled = attendance?.status == 'cancelled';
-    final ClassStatus status = _statusFor(scheduledClass, now);
-    final Color statusColor = cancelled
-        ? statusColors.danger
-        : switch (status) {
-            ClassStatus.now => theme.colorScheme.primary,
-            ClassStatus.finished => theme.colorScheme.onSurfaceVariant,
-            ClassStatus.upcoming => statusColors.success,
-          };
-    final List<String> details = [
-      '${_time(scheduledClass.occurrence.startsAt)}–'
-          '${_time(scheduledClass.occurrence.endsAt)}',
-      ?scheduledClass.room,
-      ?scheduledClass.teacher,
-    ];
-    final bool autoPresent =
-        attendance?.source == sourceAuto && attendance?.status == 'present';
-    final bool isClass = scheduledClass.occurrence.slot.kind != slotKindEvent;
-
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: _CourseStripe(
-        color: Color(scheduledClass.course.color),
-        width: 5,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      scheduledClass.displayName,
-                      style: theme.textTheme.titleMedium,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  // Not flexible: the label is one short word, so the course
-                  // name gets all the remaining width.
-                  Text(
-                    cancelled ? 'Cancelled' : status.label,
-                    style: TextStyle(
-                      color: statusColor,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 2),
-              Text(
-                details.join(' · '),
-                style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
-              ),
-              if (scheduledClass.occurrence.slot.source == sourceImport) ...[
-                const SizedBox(height: 6),
-                const SourceBadge(label: 'imported'),
-              ],
-              if (isClass) ...[
-                const SizedBox(height: 10),
-                if (attendance == null ||
-                    _changingAttendance.contains(
-                      _attendanceKey(scheduledClass),
-                    ))
-                  _buildAttendanceButtons(scheduledClass)
-                else
-                  _buildAttendanceResult(
-                    scheduledClass,
-                    attendance,
-                    autoPresent,
-                    statusColors,
-                  ),
-              ],
-            ],
-          ),
-        ),
-      ),
+  Widget _classCard(ScheduledClass item, {bool featured = false}) {
+    final String key = _attendanceKey(item);
+    return TodayClassCard(
+      scheduledClass: item,
+      now: _now,
+      featured: featured,
+      editing: _changingAttendance.contains(key),
+      onOpen: () => _openSchedulePage(CourseDetailScreen(course: item.course)),
+      onChange: () => setState(() => _changingAttendance.add(key)),
+      onMark: (status) => _markAttendance(item, status),
     );
   }
-
-  /// The saved answer, e.g. "✓ Present", with a Change link that shows the
-  /// three buttons again to fix a mistake.
-  Widget _buildAttendanceResult(
-    ScheduledClass scheduledClass,
-    AttendanceRecord attendance,
-    bool autoPresent,
-    StatusColors statusColors,
-  ) {
-    final ThemeData theme = Theme.of(context);
-    final String status = attendance.status;
-    final IconData icon;
-    final Color color;
-    final String label;
-    if (status == 'present') {
-      icon = Icons.check_circle;
-      color = statusColors.success;
-      label = autoPresent ? 'Present (auto)' : 'Present';
-    } else if (status == 'absent') {
-      icon = Icons.cancel;
-      color = statusColors.danger;
-      label = 'Absent';
-    } else {
-      icon = Icons.event_busy;
-      color = theme.colorScheme.onSurfaceVariant;
-      label = 'Cancelled';
-    }
-    return Row(
-      children: [
-        Icon(icon, color: color, size: 20),
-        const SizedBox(width: 6),
-        Expanded(
-          child: Text(
-            label,
-            style: TextStyle(color: color, fontWeight: FontWeight.w600),
-          ),
-        ),
-        TextButton(
-          onPressed: () {
-            setState(() {
-              _changingAttendance.add(_attendanceKey(scheduledClass));
-            });
-          },
-          child: const Text('Change'),
-        ),
-      ],
-    );
-  }
-
-  /// Present / Absent / Cancelled as one segmented button. The saved status
-  /// is shown filled in, so the student can see what they picked.
-  Widget _buildAttendanceButtons(ScheduledClass scheduledClass) {
-    final String? saved = scheduledClass.attendance?.status;
-    return SizedBox(
-      width: double.infinity,
-      child: SegmentedButton<String>(
-        showSelectedIcon: false,
-        emptySelectionAllowed: true,
-        selected: saved == null ? <String>{} : <String>{saved},
-        onSelectionChanged: (Set<String> selection) {
-          // Tapping the already selected button gives an empty set; there's
-          // nothing to change then.
-          if (selection.isEmpty) {
-            return;
-          }
-          _markAttendance(scheduledClass, selection.first);
-        },
-        segments: const [
-          ButtonSegment<String>(value: 'present', label: Text('Present')),
-          ButtonSegment<String>(value: 'absent', label: Text('Absent')),
-          ButtonSegment<String>(value: 'cancelled', label: Text('Cancelled')),
-        ],
-      ),
-    );
-  }
-
-  ClassStatus _statusFor(ScheduledClass scheduledClass, DateTime now) {
-    if (!now.isBefore(scheduledClass.occurrence.endsAt)) {
-      return ClassStatus.finished;
-    }
-    if (!now.isBefore(scheduledClass.occurrence.startsAt)) {
-      return ClassStatus.now;
-    }
-    return ClassStatus.upcoming;
-  }
-
-  String _time(DateTime value) {
-    return '${value.hour.toString().padLeft(2, '0')}:'
-        '${value.minute.toString().padLeft(2, '0')}';
-  }
-}
-
-/// A coloured line down the left side of a card, in the course's colour.
-/// A left border is used (not a Row with a coloured box) so the card's
-/// height always fits its content, whatever the text size.
-class _CourseStripe extends StatelessWidget {
-  final Color color;
-  final double width;
-  final Widget child;
-
-  const _CourseStripe({
-    required this.color,
-    required this.width,
-    required this.child,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        border: Border(
-          left: BorderSide(color: color, width: width),
-        ),
-      ),
-      child: child,
-    );
-  }
-}
-
-enum ClassStatus {
-  upcoming('Upcoming'),
-  now('Now'),
-  finished('Finished');
-
-  final String label;
-
-  const ClassStatus(this.label);
 }
 
 /// An exam that is over whose marks haven't been added yet (US-4b).
@@ -1204,23 +1083,17 @@ class _CancelHint {
 class _TodaySummary {
   final _TodayExtras extras;
   final List<_CancelHint> cancelHints;
-  final DateTime now;
   final DaySchedule schedule;
   final List<CourseAttendance> meters;
   final List<BusDayPlan> busWeek;
-  final List<Task> dueTasks;
-
-  /// The next unfinished task, or null when nothing is due.
-  final Task? nextDue;
+  final List<Task> tasks;
   final Map<int, String> courseNames;
 
   const _TodaySummary({
-    required this.now,
     required this.schedule,
     required this.meters,
     required this.busWeek,
-    required this.dueTasks,
-    this.nextDue,
+    required this.tasks,
     required this.courseNames,
     this.extras = const _TodayExtras(),
     this.cancelHints = const [],

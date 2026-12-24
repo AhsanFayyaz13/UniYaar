@@ -18,8 +18,18 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _selectedIndex = 0;
-  int _todayRefreshKey = 0;
+  int _tasksRefreshKey = 0;
+  int _coursesRefreshKey = 0;
   int _gradesRefreshKey = 0;
+
+  void _selectTab(int index) {
+    setState(() {
+      if (index == 3 && _selectedIndex != 3) {
+        _gradesRefreshKey++;
+      }
+      _selectedIndex = index;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -28,9 +38,14 @@ class _HomeShellState extends State<HomeShell> {
       body: IndexedStack(
         index: _selectedIndex,
         children: [
-          TodayScreen(key: ValueKey<int>(_todayRefreshKey)),
-          const CoursesScreen(),
-          const TasksScreen(),
+          TodayScreen(
+            active: _selectedIndex == 0,
+            onViewTasks: () => _selectTab(2),
+            onTasksChanged: () => setState(() => _tasksRefreshKey++),
+            onCoursesChanged: () => setState(() => _coursesRefreshKey++),
+          ),
+          CoursesScreen(key: ValueKey('courses-$_coursesRefreshKey')),
+          TasksScreen(key: ValueKey('tasks-$_tasksRefreshKey')),
           GradesScreen(key: ValueKey<int>(_gradesRefreshKey)),
           const MoreScreen(),
         ],
@@ -41,18 +56,7 @@ class _HomeShellState extends State<HomeShell> {
         maxScaleFactor: 1.3,
         child: NavigationBar(
           selectedIndex: _selectedIndex,
-          onDestinationSelected: (int index) {
-            setState(() {
-              if (index == 0 && _selectedIndex != 0) {
-                _todayRefreshKey++;
-              }
-              // Reload Grades so new marks show up in the GPA.
-              if (index == 3 && _selectedIndex != 3) {
-                _gradesRefreshKey++;
-              }
-              _selectedIndex = index;
-            });
-          },
+          onDestinationSelected: _selectTab,
           destinations: const [
             NavigationDestination(
               icon: Icon(Icons.today_outlined),

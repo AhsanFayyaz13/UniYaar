@@ -361,12 +361,13 @@ void main() {
           externalId: 'work-22',
         ),
       ]
-      // A deadline beyond the 3-day list still shows as "Next due in N days".
-      ..nextDue = Task(
-        id: 23,
-        kind: 'project',
-        title: 'Final project report',
-        dueAt: DateTime.now().add(const Duration(days: 5)).toIso8601String(),
+      ..dueTasks.add(
+        Task(
+          id: 23,
+          kind: 'project',
+          title: 'Final project report',
+          dueAt: DateTime.now().add(const Duration(days: 5)).toIso8601String(),
+        ),
       );
     final NotificationService notificationService = _FakeNotificationService(
       settingsRepo,
@@ -411,6 +412,13 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('Saved Classroom task'), findsOneWidget);
+    expect(find.byTooltip('Mark Saved Classroom task done'), findsNothing);
+    expect(find.textContaining('Final project report'), findsNothing);
+
+    // With nothing due in three days the next deadline still appears.
+    taskRepo.dueTasks.removeAt(0);
+    await tester.tap(find.byTooltip('Refresh today and reminders'));
+    await tester.pumpAndSettle();
     expect(
       find.textContaining('Next due in 5 days · Final project report'),
       findsOneWidget,
@@ -451,20 +459,12 @@ class _FakeCourseRepo extends CourseRepo {
 
 class _FakeTaskRepo extends TaskRepo {
   List<Task> dueTasks = [];
-  Task? nextDue;
 
   @override
   Future<List<Task>> getTasks({
     required bool done,
     bool includeHidden = false,
-  }) async => [];
-
-  @override
-  Future<List<Task>> getDueWithin(DateTime start, DateTime end) async =>
-      dueTasks;
-
-  @override
-  Future<Task?> getNextDue(DateTime now) async => nextDue;
+  }) async => done ? [] : List.of(dueTasks);
 }
 
 class _FakeBusScheduleService extends BusScheduleService {
