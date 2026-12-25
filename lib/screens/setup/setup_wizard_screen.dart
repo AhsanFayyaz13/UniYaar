@@ -49,6 +49,8 @@ class SetupWizardScreen extends StatefulWidget {
   State<SetupWizardScreen> createState() => _SetupWizardScreenState();
 }
 
+enum _PermissionStep { ask, waiting, allowed, denied, skipped, failed }
+
 class _SetupWizardScreenState extends State<SetupWizardScreen> {
   // Steps: 0 About you, 1 Semester, 2 Attendance, 3 Rules, 4 Timetable,
   // 5 Classroom, 6 Notifications.
@@ -73,8 +75,7 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
   String _rulesPreset = presetIiui;
   String _timetableChoice = 'skip';
   bool _importExams = false;
-  Future<bool>? _permissionFuture;
-  bool? _permissionGranted;
+  _PermissionStep _permission = _PermissionStep.ask;
   Future<void>? _saveFuture;
 
   @override
@@ -175,16 +176,27 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
     }
   }
 
-  Future<bool> _requestNotifications() async {
-    await widget.notificationService.initialize();
-    final bool granted = await widget.notificationService
-        .requestNotificationPermission();
-    if (mounted) {
-      setState(() {
-        _permissionGranted = granted;
-      });
+  Future<void> _requestNotifications() async {
+    if (_permission != _PermissionStep.ask &&
+        _permission != _PermissionStep.failed) {
+      return;
     }
-    return granted;
+    setState(() => _permission = _PermissionStep.waiting);
+    try {
+      await widget.notificationService.initialize();
+      if (!mounted) return;
+      final granted = await widget.notificationService
+          .requestNotificationPermission();
+      if (!mounted) return;
+      setState(() {
+        _permission = granted
+            ? _PermissionStep.allowed
+            : _PermissionStep.denied;
+      });
+    } catch (error) {
+      debugPrint('Notification permission failed: $error');
+      if (mounted) setState(() => _permission = _PermissionStep.failed);
+    }
   }
 
   @override
@@ -604,62 +616,50 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
   }
 
   Widget _buildNotificationsStep() {
+    final message = switch (_permission) {
+      _PermissionStep.ask =>
+        'UniYaar reminds you before classes, buses and deadlines, and asks '
+            'after each class whether you attended. Allow notifications so '
+            'this works.',
+      _PermissionStep.waiting => 'Waiting for Android…',
+      _PermissionStep.allowed => 'Notifications are allowed.',
+      _PermissionStep.denied =>
+        'Notifications are off. You can enable them later in Android settings.',
+      _PermissionStep.skipped =>
+        'Notifications skipped. You can manage them later in Android settings.',
+      _PermissionStep.failed =>
+        "Couldn't ask for notifications. You can try again or finish setup.",
+    };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _stepHeader(
-          Icons.notifications_outlined,
-          'Notifications',
-          'UniYaar reminds you before classes, buses and deadlines, and asks '
-              'after each class whether you attended. Allow notifications so '
-              'this works.',
+        Semantics(
+          liveRegion: true,
+          child: _stepHeader(
+            _permission == _PermissionStep.allowed
+                ? Icons.notifications_active_outlined
+                : Icons.notifications_outlined,
+            'Notifications',
+            message,
+          ),
         ),
-        FilledButton(
-          onPressed: () {
-            setState(() {
-              _permissionFuture = _requestNotifications();
-              _permissionGranted = null;
-            });
-          },
-          child: const Text('Allow'),
-        ),
-        const SizedBox(height: 8),
-        OutlinedButton(
-          onPressed: () => setState(() {
-            _permissionFuture = null;
-            _permissionGranted = false;
-          }),
-          child: const Text('Not now'),
-        ),
-        if (_permissionFuture != null)
-          FutureBuilder<bool>(
-            future: _permissionFuture,
-            builder: (BuildContext context, AsyncSnapshot<bool> snapshot) {
-              if (snapshot.connectionState != ConnectionState.done) {
-                return const Padding(
-                  padding: EdgeInsets.all(12),
-                  child: Center(child: CircularProgressIndicator()),
-                );
-              }
-              if (snapshot.hasError) {
-                debugPrint('Notification permission failed: ${snapshot.error}');
-                return _tip(
-                  "Couldn't ask for notifications. You can turn them on "
-                  'later in Android settings.',
-                );
-              }
-              return _tip(
-                snapshot.data == true
-                    ? 'Notifications are allowed.'
-                    : 'Notifications are off. You can enable them later in '
-                          'Android settings.',
-              );
-            },
-          )
-        else if (_permissionGranted == false)
-          _tip(
-            'Notifications are off. You can enable them later in Android '
-            'settings.',
+        if (_permission == _PermissionStep.ask) ...[
+          FilledButton(
+            onPressed: _requestNotifications,
+            child: const Text('Allow'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton(
+            onPressed: () =>
+                setState(() => _permission = _PermissionStep.skipped),
+            child: const Text('Not now'),
+          ),
+        ] else if (_permission == _PermissionStep.waiting)
+          const Center(child: CircularProgressIndicator())
+        else if (_permission == _PermissionStep.failed)
+          OutlinedButton(
+            onPressed: _requestNotifications,
+            child: const Text('Try again'),
           ),
         const SizedBox(height: 20),
         Text('Review setup', style: Theme.of(context).textTheme.titleLarge),
@@ -723,7 +723,7 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
     );
   }
 
-  /// A small info line with an icon, e.g. a hint or a permission result.
+  /// A small info line with an icon for setup hints.
   Widget _tip(String text) {
     final ColorScheme colors = Theme.of(context).colorScheme;
     return Padding(

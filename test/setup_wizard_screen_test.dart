@@ -1,6 +1,8 @@
 // Checks the first-run setup wizard: it starts with About you (name required,
 // semester 1 to 10), suggests the semester name, then walks the other steps.
 
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -24,6 +26,103 @@ import 'package:uniyaar/utils/constants.dart';
 import 'package:uniyaar/utils/theme.dart';
 
 void main() {
+  Future<void> reachNotifications(
+    WidgetTester tester,
+    _FakeNotificationService service,
+  ) async {
+    final settings = _FakeSettingsRepo();
+    await tester.pumpWidget(
+      _withClassroomDependencies(
+        settingsRepo: settings,
+        notificationService: service,
+        child: MaterialApp(
+          theme: buildAppTheme(),
+          home: SetupWizardScreen(
+            settingsRepo: settings,
+            notificationService: service,
+            onComplete: (_) {},
+          ),
+        ),
+      ),
+    );
+    await _fillProfileAndContinue(tester);
+    _enterValidSemester(tester);
+    for (int i = 0; i < 5; i++) {
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('Allow'), findsOneWidget);
+    expect(find.text('Not now'), findsOneWidget);
+  }
+
+  void expectPromptClosed() {
+    expect(find.text('Allow'), findsNothing);
+    expect(find.text('Not now'), findsNothing);
+    expect(find.textContaining('Allow notifications so'), findsNothing);
+    expect(find.text('Finish setup'), findsOneWidget);
+  }
+
+  for (final granted in [true, false]) {
+    testWidgets(
+      'Permission choices disappear while waiting and stay closed after grant=$granted',
+      (tester) async {
+        final service = _FakeNotificationService();
+        final response = Completer<bool>();
+        service.respond = () => response.future;
+        await reachNotifications(tester, service);
+        await tester.tap(find.text('Allow'));
+        await tester.pump();
+        expectPromptClosed();
+        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        response.complete(granted);
+        await tester.pumpAndSettle();
+        final result = find.textContaining(
+          granted ? 'Notifications are allowed.' : 'Notifications are off.',
+        );
+        expect(result, findsOneWidget);
+        await tester.tap(find.text('Back'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Continue'));
+        await tester.pumpAndSettle();
+        expectPromptClosed();
+        expect(result, findsOneWidget);
+        expect(service.requests, 1);
+      },
+    );
+  }
+
+  testWidgets('Not now dismisses both choices without asking Android', (
+    tester,
+  ) async {
+    final service = _FakeNotificationService();
+    await reachNotifications(tester, service);
+    await tester.tap(find.text('Not now'));
+    await tester.pumpAndSettle();
+    expectPromptClosed();
+    expect(service.requests, 0);
+    expect(find.textContaining('Notifications skipped.'), findsOneWidget);
+    await tester.tap(find.text('Finish setup'));
+    await tester.pumpAndSettle();
+    expect(find.text('Open UniYaar'), findsOneWidget);
+  });
+
+  testWidgets('A failed request offers one retry and clears it after success', (
+    tester,
+  ) async {
+    final service = _FakeNotificationService();
+    service.respond = () async => throw StateError('Unavailable');
+    await reachNotifications(tester, service);
+    await tester.tap(find.text('Allow'));
+    await tester.pumpAndSettle();
+    expectPromptClosed();
+    service.respond = () async => true;
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expectPromptClosed();
+    expect(find.text('Try again'), findsNothing);
+    expect(find.text('Notifications are allowed.'), findsOneWidget);
+    expect(service.requests, 2);
+  });
   testWidgets('Setup wizard opens on About you with seven-step progress', (
     WidgetTester tester,
   ) async {
@@ -380,6 +479,12 @@ class _FakeNotificationService extends NotificationService {
   @override
   Future<void> initialize() async {}
 
+  int requests = 0;
+  Future<bool> Function() respond = () async => true;
+
   @override
-  Future<bool> requestNotificationPermission() async => true;
+  Future<bool> requestNotificationPermission() async {
+    requests++;
+    return respond();
+  }
 }
