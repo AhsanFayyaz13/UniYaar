@@ -25,6 +25,123 @@ import 'package:uniyaar/services/classroom_sync_coordinator.dart';
 import 'package:uniyaar/services/notification_service.dart';
 
 void main() {
+  testWidgets('Saving from Done shows the new task even after filtering', (
+    tester,
+  ) async {
+    final repo = _MemoryTaskRepo(upcoming: [], done: []);
+    await _pumpTasks(tester, repo);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Classroom only'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add task'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('taskTitle')),
+      'Read chapter 4',
+    );
+    await tester.pump();
+    await tester.tap(find.byTooltip('Save task'));
+    await tester.pumpAndSettle();
+    expect(find.text('Read chapter 4'), findsOneWidget);
+    expect(find.text('Tomorrow'), findsOneWidget);
+  });
+
+  testWidgets('Search combines with a course and can be reset', (tester) async {
+    final repo = _MemoryTaskRepo(
+      upcoming: [
+        const Task(
+          id: 1,
+          courseId: 5,
+          kind: 'assignment',
+          title: 'Lab report',
+          notes: 'Submit PDF',
+          dueAt: '2026-11-02T15:00',
+        ),
+        const Task(
+          id: 2,
+          kind: 'quiz',
+          title: 'Practice quiz',
+          dueAt: '2026-10-01T09:00',
+        ),
+      ],
+      done: [],
+    );
+    await _pumpTasks(tester, repo);
+    await tester.tap(find.text('All courses'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('MAD'));
+    await tester.pumpAndSettle();
+    expect(find.text('Practice quiz'), findsNothing);
+    await tester.tap(find.byTooltip('Search tasks'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'pdf');
+    await tester.pumpAndSettle();
+    expect(find.text('Lab report'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'practice');
+    await tester.pumpAndSettle();
+    expect(find.text('No matching tasks.'), findsOneWidget);
+    await tester.tap(find.text('Clear filters'));
+    await tester.pumpAndSettle();
+    expect(find.text('Practice quiz'), findsOneWidget);
+    expect(find.text('Lab report'), findsOneWidget);
+  });
+
+  testWidgets('Date groups switch to alphabetical order', (tester) async {
+    final repo = _MemoryTaskRepo(
+      upcoming: [
+        const Task(
+          id: 1,
+          kind: 'assignment',
+          title: 'Write report',
+          dueAt: '2020-01-01T10:00',
+        ),
+        const Task(
+          id: 2,
+          kind: 'project',
+          title: 'Build model',
+          dueAt: '2035-01-01T10:00',
+        ),
+      ],
+      done: [],
+    );
+    await _pumpTasks(tester, repo);
+    expect(find.text('Overdue'), findsOneWidget);
+    expect(find.text('Later'), findsOneWidget);
+    await tester.tap(find.byTooltip('Sort tasks'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Title A–Z'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(find.text('Build model')).dy,
+      lessThan(tester.getTopLeft(find.text('Write report')).dy),
+    );
+  });
+
+  testWidgets(
+    'Adding from a course filter preselects the course and a quick date saves',
+    (tester) async {
+      final repo = _MemoryTaskRepo(upcoming: [], done: []);
+      await _pumpTasks(tester, repo);
+      await tester.tap(find.text('All courses'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('MAD'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add task'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('taskTitle')), 'Demo');
+      await tester.tap(find.text('Tonight'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Save task'));
+      await tester.pumpAndSettle();
+      expect(repo.saved.single.courseId, 5);
+      final due = DateTime.parse(repo.saved.single.dueAt);
+      expect(DateUtils.isSameDay(due, DateTime.now()), isTrue);
+      expect(due.hour, 23);
+      expect(due.minute, 59);
+    },
+  );
+
   testWidgets('Shows tasks, course names and filters Classroom work', (
     WidgetTester tester,
   ) async {
@@ -155,7 +272,15 @@ void main() {
 
 Future<void> _pumpTasks(WidgetTester tester, _MemoryTaskRepo taskRepo) async {
   final _MemorySettingsRepo settingsRepo = _MemorySettingsRepo();
-  final _MemoryCourseRepo courseRepo = _MemoryCourseRepo(const []);
+  final _MemoryCourseRepo courseRepo = _MemoryCourseRepo(const [
+    Course(
+      id: 5,
+      name: 'Mobile Application Development',
+      shortName: 'MAD',
+      creditHours: 3,
+      color: 0xff123456,
+    ),
+  ]);
   final _FakeNotificationService notificationService = _FakeNotificationService(
     settingsRepo,
   );
@@ -194,7 +319,7 @@ class _MemoryTaskRepo extends TaskRepo {
   Future<List<Task>> getTasks({
     required bool done,
     bool includeHidden = false,
-  }) async => done ? this.done : upcoming;
+  }) async => done ? this.done : [...upcoming, ...saved];
 
   @override
   Future<Set<String>> takeNewClassroomTaskIds() async {

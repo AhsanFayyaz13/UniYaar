@@ -1,12 +1,10 @@
-// Tasks tab (SPEC §4 screen 9, US-11–US-13): Upcoming and Done tabs, a
-// Classroom filter, "New" badges on new Classroom tasks, ticking tasks off,
-// adding your own tasks, and a Reconnect banner when the Google sign-in expired.
-// Upcoming tasks show "Due tomorrow 14:00" (amber) or "Overdue" (red).
+// Tasks (US-11–US-13): search, group and filter saved work on both tabs.
 
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../logic/task_list.dart';
 import '../../logic/time_labels.dart';
 import '../../models/course.dart';
 import '../../models/task.dart';
@@ -32,14 +30,20 @@ class TasksScreen extends StatefulWidget {
   State<TasksScreen> createState() => _TasksScreenState();
 }
 
-class _TasksScreenState extends State<TasksScreen> {
+class _TasksScreenState extends State<TasksScreen>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabs;
   TaskRepo? _taskRepo;
   CourseRepo? _courseRepo;
   SettingsRepo? _settingsRepo;
   ClassroomSyncCoordinator? _classroomSyncCoordinator;
   List<Task> _upcomingTasks = [];
   List<Task> _doneTasks = [];
-  Map<int, String> _courseNames = {};
+  Map<int, Course> _courses = {};
+  int? _courseId;
+  String _query = '';
+  bool _searching = false;
+  TaskSort _sort = TaskSort.date;
 
   /// Classroom class names by coursework id, for work from a "Classroom
   /// only" class that has no app course (e.g. "FYP F-23").
@@ -53,6 +57,18 @@ class _TasksScreenState extends State<TasksScreen> {
   bool _needsReconnect = false;
   bool _loading = true;
   Object? _loadError;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabs = TabController(length: 2, vsync: this);
+  }
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
+  }
 
   @override
   void didChangeDependencies() {
@@ -101,10 +117,13 @@ class _TasksScreenState extends State<TasksScreen> {
       setState(() {
         _upcomingTasks = upcoming;
         _doneTasks = done;
-        _courseNames = {
+        _courses = {
           for (final Course course in courses)
-            if (course.id != null) course.id!: course.displayName,
+            if (course.id != null) course.id!: course,
         };
+        if (!_courses.containsKey(_courseId)) {
+          _courseId = null;
+        }
         _classroomNames = classroomNames;
         _newTaskIds.addAll(newIds);
         _needsReconnect = needsReconnect;
@@ -150,16 +169,27 @@ class _TasksScreenState extends State<TasksScreen> {
         );
       }
     }
-    await _loadTasks();
+    if (mounted) {
+      await _loadTasks();
+    }
   }
 
   Future<void> _openForm({Task? task}) async {
     final bool? saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
-        builder: (BuildContext context) => TaskFormScreen(task: task),
+        builder: (BuildContext context) =>
+            TaskFormScreen(task: task, courseId: _courseId),
       ),
     );
     if (saved == true && mounted) {
+      if (task == null) {
+        // A new task is unfinished and may belong to a different course.
+        _tabs.index = 0;
+        _query = '';
+        _searching = false;
+        _courseId = null;
+        _classroomOnly = false;
+      }
       await _loadTasks();
     }
   }
@@ -187,57 +217,145 @@ class _TasksScreenState extends State<TasksScreen> {
     }
   }
 
+  Future<void> _chooseCourse() async {
+    // Only a tap on a course or All courses changes the filter.
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      useSafeArea: true,
+      builder: (sheet) {
+        void choose(int? id) {
+          setState(() => _courseId = id);
+          Navigator.pop(sheet);
+        }
+
+        return SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              ListTile(
+                title: const Text('All courses'),
+                leading: const Icon(Icons.school_outlined),
+                trailing: _courseId == null ? const Icon(Icons.check) : null,
+                onTap: () => choose(null),
+              ),
+              for (final course in _courses.values)
+                ListTile(
+                  leading: CircleAvatar(
+                    radius: 8,
+                    backgroundColor: Color(course.color),
+                  ),
+                  title: Text(course.displayName),
+                  subtitle: course.displayName == course.name
+                      ? null
+                      : Text(course.name),
+                  trailing: course.id == _courseId
+                      ? const Icon(Icons.check)
+                      : null,
+                  onTap: () => choose(course.id),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  void _clearFilters() {
+    final bool reload = _showHidden;
+    setState(() {
+      _searching = false;
+      _query = '';
+      _courseId = null;
+      _classroomOnly = false;
+      _showHidden = false;
+    });
+    if (reload) {
+      _loadTasks();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    return DefaultTabController(
-      length: 2,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('Tasks'),
-          actions: [
+    return Scaffold(
+      appBar: AppBar(
+        title: _searching
+            ? TextField(
+                autofocus: true,
+                decoration: const InputDecoration(
+                  hintText: 'Search tasks',
+                  border: InputBorder.none,
+                ),
+                textInputAction: TextInputAction.search,
+                onChanged: (value) => setState(() => _query = value),
+              )
+            : const Text('Tasks'),
+        actions: [
+          IconButton(
+            tooltip: _searching ? 'Close search' : 'Search tasks',
+            onPressed: () => setState(() {
+              _searching = !_searching;
+              _query = '';
+            }),
+            icon: Icon(_searching ? Icons.close : Icons.search),
+          ),
+          if (!_searching) ...[
+            PopupMenuButton<TaskSort>(
+              tooltip: 'Sort tasks',
+              icon: const Icon(Icons.sort),
+              initialValue: _sort,
+              onSelected: (value) => setState(() => _sort = value),
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: TaskSort.date, child: Text('Date')),
+                PopupMenuItem(value: TaskSort.title, child: Text('Title A–Z')),
+                PopupMenuItem(value: TaskSort.course, child: Text('Course')),
+              ],
+            ),
             IconButton(
               tooltip: 'Sync tasks',
               onPressed: _loading ? null : _syncAndReload,
               icon: const Icon(Icons.sync),
             ),
           ],
-          bottom: const TabBar(
-            tabs: [
-              Tab(text: 'Upcoming'),
-              Tab(text: 'Done'),
-            ],
-          ),
+        ],
+        bottom: TabBar(
+          controller: _tabs,
+          tabs: const [
+            Tab(text: 'Upcoming'),
+            Tab(text: 'Done'),
+          ],
         ),
-        body: _loading
-            ? const Center(child: CircularProgressIndicator())
-            : _loadError != null
-            ? _buildLoadError()
-            : TabBarView(
-                children: [
-                  _buildTaskList(
-                    _upcomingTasks,
-                    emptyTitle: 'No upcoming tasks.',
-                    emptyMessage:
-                        'Tap Add task, or connect Google Classroom in More.',
-                  ),
-                  _buildTaskList(
-                    _doneTasks,
-                    emptyTitle: 'No completed tasks.',
-                    emptyMessage: 'Tasks you tick off will show here.',
-                  ),
-                ],
-              ),
-        floatingActionButton: // The button grows at most 1.3× with large text, so it stays
-            // narrower than the screen.
-            MediaQuery.withClampedTextScaling(
-              maxScaleFactor: 1.3,
-              child: FloatingActionButton.extended(
-                onPressed: () => _openForm(),
-                icon: const Icon(Icons.add),
-                label: const Text('Add task'),
-              ),
-            ),
       ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _loadError != null
+          ? _buildLoadError()
+          : TabBarView(
+              controller: _tabs,
+              children: [
+                _buildTaskList(
+                  _upcomingTasks,
+                  emptyTitle: 'No upcoming tasks.',
+                  emptyMessage:
+                      'Tap Add task, or connect Google Classroom in More.',
+                ),
+                _buildTaskList(
+                  _doneTasks,
+                  emptyTitle: 'No completed tasks.',
+                  emptyMessage: 'Tasks you tick off will show here.',
+                ),
+              ],
+            ),
+      floatingActionButton: // The button grows at most 1.3× with large text, so it stays
+          // narrower than the screen.
+          MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 1.3,
+            child: FloatingActionButton.extended(
+              onPressed: () => _openForm(),
+              icon: const Icon(Icons.add),
+              label: const Text('Add task'),
+            ),
+          ),
     );
   }
 
@@ -250,9 +368,20 @@ class _TasksScreenState extends State<TasksScreen> {
     required String emptyTitle,
     required String emptyMessage,
   }) {
-    final List<Task> visibleTasks = tasks
-        .where((Task task) => !_classroomOnly || task.source == sourceClassroom)
-        .toList();
+    final DateTime now = DateTime.now();
+    final List<Task> results = visibleTasks(
+      tasks,
+      courses: _courses,
+      classroomNames: _classroomNames,
+      query: _query,
+      courseId: _courseId,
+      classroomOnly: _classroomOnly,
+      sort: _sort,
+      now: now,
+    );
+    final bool filtered =
+        _query.trim().isNotEmpty || _courseId != null || _classroomOnly;
+    final Course? selected = _courses[_courseId];
     return Column(
       children: [
         if (_needsReconnect)
@@ -260,48 +389,113 @@ class _TasksScreenState extends State<TasksScreen> {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
             child: ClassroomReconnectBanner(onReturn: _loadTasks),
           ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-          child: Wrap(
-            spacing: 8,
-            children: [
-              FilterChip(
-                label: const Text('Classroom only'),
-                selected: _classroomOnly,
-                onSelected: (bool selected) {
-                  setState(() {
-                    _classroomOnly = selected;
-                  });
-                },
-              ),
-              FilterChip(
-                label: const Text('Show hidden'),
-                selected: _showHidden,
-                onSelected: (bool selected) {
-                  _showHidden = selected;
-                  _loadTasks();
-                },
-              ),
-            ],
+        SizedBox(
+          width: double.infinity,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            child: Row(
+              children: [
+                ActionChip(
+                  avatar: const Icon(Icons.expand_more),
+                  label: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 180),
+                    child: Text(
+                      selected?.displayName ?? 'All courses',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  onPressed: _chooseCourse,
+                ),
+                const SizedBox(width: 8),
+                FilterChip(
+                  label: const Text('Classroom only'),
+                  selected: _classroomOnly,
+                  onSelected: (bool selected) {
+                    setState(() {
+                      _classroomOnly = selected;
+                    });
+                  },
+                ),
+                const SizedBox(width: 8),
+                FilterChip(
+                  label: const Text('Show hidden'),
+                  selected: _showHidden,
+                  onSelected: (bool selected) {
+                    _showHidden = selected;
+                    _loadTasks();
+                  },
+                ),
+              ],
+            ),
           ),
         ),
         Expanded(
           child: RefreshIndicator(
             onRefresh: _syncAndReload,
-            child: visibleTasks.isEmpty
+            child: results.isEmpty
                 ? ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
                     children: [
-                      const SizedBox(height: 40),
-                      EmptyState(title: emptyTitle, message: emptyMessage),
+                      if (filtered) ...[
+                        const SizedBox(height: 24),
+                        Center(
+                          child: Text(
+                            'No matching tasks.',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ),
+                        Center(
+                          child: TextButton(
+                            onPressed: _clearFilters,
+                            child: const Text('Clear filters'),
+                          ),
+                        ),
+                      ] else
+                        EmptyState(title: emptyTitle, message: emptyMessage),
                     ],
                   )
                 : ListView.builder(
                     physics: const AlwaysScrollableScrollPhysics(),
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
-                    itemCount: visibleTasks.length,
-                    itemBuilder: (BuildContext context, int index) =>
-                        _buildTaskCard(visibleTasks[index]),
+                    itemCount: results.length,
+                    itemBuilder: (BuildContext context, int index) {
+                      final Task task = results[index];
+                      final Widget card = _buildTaskCard(task, now);
+                      if (_sort != TaskSort.date || task.done) {
+                        return card;
+                      }
+                      final String group = taskGroup(task, now);
+                      if (index > 0 &&
+                          taskGroup(results[index - 1], now) == group) {
+                        return card;
+                      }
+                      final theme = Theme.of(context);
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(top: 10, bottom: 4),
+                            child: Semantics(
+                              header: true,
+                              child: Text(
+                                group,
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  color: group == 'Overdue'
+                                      ? theme.colorScheme.error
+                                      : theme.colorScheme.primary,
+                                ),
+                              ),
+                            ),
+                          ),
+                          card,
+                        ],
+                      );
+                    },
                   ),
           ),
         ),
@@ -309,14 +503,13 @@ class _TasksScreenState extends State<TasksScreen> {
     );
   }
 
-  Widget _buildTaskCard(Task task) {
+  Widget _buildTaskCard(Task task, DateTime now) {
     final DateTime? dueAt = DateTime.tryParse(task.dueAt);
-    final String courseName = task.courseId == null
-        ? _classroomNames[task.externalId] ?? ''
-        : _courseNames[task.courseId] ?? '';
+    final String courseName = taskCourseName(task, _courses, _classroomNames);
     final String subtitle = [
       if (courseName.isNotEmpty) courseName,
       taskKindLabels[task.kind] ?? task.kind,
+      ?task.location,
       if (task.hidden) 'hidden',
     ].join(' · ');
     final bool fromClassroom = task.source == sourceClassroom;
@@ -327,11 +520,20 @@ class _TasksScreenState extends State<TasksScreen> {
       child: ListTile(
         // Classroom tasks are ticked off by sync, when you turn them in (US-12).
         leading: fromClassroom
-            ? Icon(
-                task.done ? Icons.check_circle : Icons.school_outlined,
-                semanticLabel: 'From Google Classroom',
+            ? SizedBox(
+                width: 48,
+                child: Icon(
+                  task.done ? Icons.check_circle : Icons.school_outlined,
+                  color: Theme.of(context).colorScheme.primary,
+                  semanticLabel: 'From Google Classroom',
+                ),
               )
-            : Checkbox(value: task.done, onChanged: (_) => _toggleDone(task)),
+            : Checkbox(
+                semanticLabel: task.title,
+                shape: const CircleBorder(),
+                value: task.done,
+                onChanged: (_) => _toggleDone(task),
+              ),
         title: Text(
           task.title,
           style: task.done
@@ -344,7 +546,7 @@ class _TasksScreenState extends State<TasksScreen> {
             Text(subtitle),
             if (dueAt != null) ...[
               const SizedBox(height: 2),
-              _buildDueText(task, dueAt),
+              _buildDueText(task, dueAt, now),
             ],
             // The badge sits under the title, not on the right, so long
             // titles keep the full width.
@@ -356,25 +558,27 @@ class _TasksScreenState extends State<TasksScreen> {
     );
   }
 
-  /// Upcoming tasks: "Due tomorrow 14:00" in amber or "Overdue" in red.
+  /// Show a specific local deadline even when the task is overdue.
   /// Done tasks: just the date, since "Overdue" would be wrong for them.
-  Widget _buildDueText(Task task, DateTime dueAt) {
+  Widget _buildDueText(Task task, DateTime dueAt, DateTime now) {
     final ColorScheme colors = Theme.of(context).colorScheme;
-    if (task.done) {
+    if (task.done || taskGroup(task, now) == 'Past exams') {
       return Text(
         DateFormat('EEE, d MMM · HH:mm').format(dueAt),
         style: TextStyle(color: colors.onSurfaceVariant),
       );
     }
     final StatusColors status = StatusColors.of(context);
-    final DueLabel due = dueLabel(dueAt, DateTime.now());
+    final DueLabel due = dueLabel(dueAt, now);
     final Color color = switch (due.urgency) {
       DueUrgency.overdue => status.danger,
-      DueUrgency.soon => status.warning,
+      DueUrgency.soon => colors.primary,
       DueUrgency.later => colors.onSurfaceVariant,
     };
     return Text(
-      due.text,
+      due.urgency == DueUrgency.overdue
+          ? 'Overdue · ${DateFormat('d MMM, HH:mm').format(dueAt)}'
+          : due.text,
       style: TextStyle(color: color, fontWeight: FontWeight.w600),
     );
   }

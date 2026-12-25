@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../logic/task_list.dart';
 import '../../models/course.dart';
 import '../../models/task.dart';
 import '../../repositories/course_repo.dart';
@@ -90,8 +91,7 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
     final Task? task = widget.task;
     if (task == null) {
       // New tasks default to tomorrow at 09:00.
-      final DateTime tomorrow = DateTime.now().add(const Duration(days: 1));
-      _dueAt = DateTime(tomorrow.year, tomorrow.month, tomorrow.day, 9);
+      _dueAt = quickDueDate(DateTime.now(), QuickDue.tomorrow);
       _courseId = widget.courseId;
       return;
     }
@@ -312,6 +312,17 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
         },
       ),
       const SizedBox(height: 8),
+      if (_isNew) ...[
+        Wrap(
+          spacing: 8,
+          children: [
+            _dueChoice(QuickDue.tonight, 'Tonight'),
+            _dueChoice(QuickDue.tomorrow, 'Tomorrow'),
+            _dueChoice(QuickDue.nextWeek, 'In 7 days'),
+          ],
+        ),
+        const SizedBox(height: 4),
+      ],
       Row(
         children: [
           Expanded(
@@ -353,6 +364,18 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
         ),
       ),
     ];
+  }
+
+  Widget _dueChoice(QuickDue choice, String label) {
+    final DateTime date = quickDueDate(DateTime.now(), choice);
+    return ChoiceChip(
+      label: Text(label),
+      tooltip: DateFormat('EEE d MMM, HH:mm').format(date),
+      selected: date == _dueAt,
+      onSelected: (_) {
+        setState(() => _dueAt = quickDueDate(DateTime.now(), choice));
+      },
+    );
   }
 
   /// The dropdown needs a value that is in its list; the course may still be loading.
