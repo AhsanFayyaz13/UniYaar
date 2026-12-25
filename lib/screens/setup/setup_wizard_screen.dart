@@ -189,6 +189,10 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final compact =
+        MediaQuery.sizeOf(context).height -
+            MediaQuery.viewInsetsOf(context).bottom <
+        460;
     final List<Widget> steps = [
       _buildProfileStep(),
       _buildSemesterStep(),
@@ -203,41 +207,49 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
       appBar: AppBar(title: const Text('Set up UniYaar')),
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.all(20),
+          padding: EdgeInsets.symmetric(
+            horizontal: 20,
+            vertical: compact ? 4 : 16,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // Wraps to two lines when the text is very large.
-              Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                spacing: 12,
-                children: [
-                  Text(
-                    'Step ${_currentStep + 1} of ${steps.length}',
-                    style: Theme.of(context).textTheme.labelLarge,
-                  ),
-                  Text(
-                    _stepNames[_currentStep],
-                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                      color: Theme.of(context).colorScheme.primary,
+              if (!compact)
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  spacing: 12,
+                  children: [
+                    Text(
+                      'Step ${_currentStep + 1} of ${steps.length}',
+                      style: Theme.of(context).textTheme.labelLarge,
                     ),
-                  ),
-                ],
-              ),
+                    Text(
+                      _stepNames[_currentStep],
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                    ),
+                  ],
+                ),
               const SizedBox(height: 8),
               ClipRRect(
                 borderRadius: BorderRadius.circular(8),
                 child: TweenAnimationBuilder<double>(
                   tween: Tween(end: (_currentStep + 1) / steps.length),
-                  duration: const Duration(milliseconds: 220),
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 220),
                   builder: (context, progress, _) =>
                       LinearProgressIndicator(value: progress, minHeight: 7),
                 ),
               ),
-              const SizedBox(height: 20),
+              SizedBox(height: compact ? 8 : 20),
               Expanded(
                 child: SingleChildScrollView(
                   key: ValueKey<int>(_currentStep),
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
                   child: steps[_currentStep],
                 ),
               ),
@@ -301,7 +313,7 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // The UniYaar mascot welcomes the student on the first page.
-          const Center(child: AppLogo.mascot(height: 120)),
+          const Center(child: AppLogo.mascot(height: 96)),
           const SizedBox(height: 16),
           Text(
             'Welcome to UniYaar',

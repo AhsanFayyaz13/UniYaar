@@ -134,8 +134,10 @@ class _BusRouteFormScreenState extends State<BusRouteFormScreen> {
       key: _formKey,
       child: ListView(
         padding: const EdgeInsets.all(16),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         children: [
           TextFormField(
+            textInputAction: TextInputAction.next,
             controller: _nameController,
             decoration: const InputDecoration(labelText: 'Route name'),
             textCapitalization: TextCapitalization.words,
@@ -145,6 +147,7 @@ class _BusRouteFormScreenState extends State<BusRouteFormScreen> {
           ),
           const SizedBox(height: 12),
           TextFormField(
+            textInputAction: TextInputAction.next,
             controller: _myStopController,
             decoration: const InputDecoration(labelText: 'My stop'),
             textCapitalization: TextCapitalization.words,
@@ -154,6 +157,7 @@ class _BusRouteFormScreenState extends State<BusRouteFormScreen> {
           ),
           const SizedBox(height: 12),
           TextFormField(
+            textInputAction: TextInputAction.next,
             controller: _travelMinutesController,
             decoration: const InputDecoration(
               labelText: 'Travel time to campus (minutes)',
@@ -164,6 +168,7 @@ class _BusRouteFormScreenState extends State<BusRouteFormScreen> {
           ),
           const SizedBox(height: 12),
           TextFormField(
+            textInputAction: TextInputAction.next,
             controller: _reminderMinutesController,
             decoration: const InputDecoration(
               labelText: 'Bus reminder minutes before',
@@ -256,6 +261,7 @@ class _BusRouteFormScreenState extends State<BusRouteFormScreen> {
             ),
             const SizedBox(height: 12),
             TextFormField(
+              textInputAction: TextInputAction.next,
               controller: departure.stopController,
               decoration: const InputDecoration(labelText: 'Departure stop'),
               textCapitalization: TextCapitalization.words,

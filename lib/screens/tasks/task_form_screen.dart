@@ -173,6 +173,7 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
         key: _formKey,
         child: ListView(
           padding: const EdgeInsets.all(16),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           children: [
             if (_fromClassroom)
               ..._buildClassroomDetails()
@@ -262,6 +263,7 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
   List<Widget> _buildFields() {
     return [
       TextFormField(
+        textInputAction: TextInputAction.next,
         key: const Key('taskTitle'),
         controller: _titleController,
         decoration: const InputDecoration(
@@ -505,6 +507,7 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
     final bool? confirmed = await showDialog<bool>(
       context: context,
       builder: (BuildContext context) => AlertDialog(
+        scrollable: true,
         title: const Text('Delete this task?'),
         actions: [
           TextButton(

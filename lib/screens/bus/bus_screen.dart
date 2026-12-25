@@ -160,6 +160,7 @@ class _BusScreenState extends State<BusScreen> {
     final bool? confirmed = await showDialog<bool>(
       context: context,
       builder: (BuildContext context) => AlertDialog(
+        scrollable: true,
         title: const Text('Remove bus route?'),
         content: Text('Remove ${route.name} and its departures?'),
         actions: [
@@ -346,6 +347,7 @@ class _BusScreenState extends State<BusScreen> {
     final bool? explained = await showDialog<bool>(
       context: context,
       builder: (BuildContext context) => AlertDialog(
+        scrollable: true,
         title: const Text('Allow notifications?'),
         content: const Text(
           'UniYaar reminds you before classes, buses and deadlines, and asks after each class whether you attended. Allow notifications so this works.',

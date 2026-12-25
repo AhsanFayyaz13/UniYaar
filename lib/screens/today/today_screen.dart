@@ -685,6 +685,15 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
       summary.schedule.semesterEnd,
     );
     final String name = summary.extras.studentName;
+    final String semesterLabel;
+    if (week < 1) {
+      semesterLabel =
+          'Starts ${DateFormat("d MMM").format(summary.schedule.semesterStart)}';
+    } else if (DateUtils.dateOnly(_now).isAfter(summary.schedule.semesterEnd)) {
+      semesterLabel = 'Semester complete';
+    } else {
+      semesterLabel = 'Week $week of $totalWeeks';
+    }
 
     // Before the semester starts the week can be 0 or less, and after it ends
     // it can be more than the total, so the bar is kept between 0 and 1.
@@ -705,9 +714,14 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
                 child: InkWell(
                   customBorder: const CircleBorder(),
                   onTap: _openProfile,
-                  child: ProfileAvatar(
-                    photoPath: summary.extras.studentPhoto,
-                    name: name,
+                  child: SizedBox.square(
+                    dimension: 48,
+                    child: Center(
+                      child: ProfileAvatar(
+                        photoPath: summary.extras.studentPhoto,
+                        name: name,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -739,17 +753,18 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
         Row(
           children: [
             Flexible(
-              child: Text(
-                'Week $week of $totalWeeks',
-                style: theme.textTheme.labelLarge,
-              ),
+              child: Text(semesterLabel, style: theme.textTheme.labelLarge),
             ),
             const SizedBox(width: 12),
             Expanded(
               flex: 2,
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(4),
-                child: LinearProgressIndicator(value: progress, minHeight: 6),
+                child: LinearProgressIndicator(
+                  value: progress,
+                  minHeight: 6,
+                  semanticsLabel: semesterLabel,
+                ),
               ),
             ),
           ],

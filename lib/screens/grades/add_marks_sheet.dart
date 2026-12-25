@@ -115,6 +115,7 @@ class _AddMarksSheetState extends State<AddMarksSheet> {
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
+                  textInputAction: TextInputAction.next,
                   key: const Key('markTitle'),
                   controller: _titleController,
                   decoration: const InputDecoration(
@@ -127,37 +128,30 @@ class _AddMarksSheetState extends State<AddMarksSheet> {
                       : null,
                 ),
                 const SizedBox(height: 12),
-                Row(
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(
-                      child: TextFormField(
-                        key: const Key('markObtained'),
-                        controller: _obtainedController,
-                        decoration: const InputDecoration(
-                          labelText: 'Obtained',
-                        ),
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        inputFormatters: [_decimalFormatter],
-                        validator: _validateObtained,
+                    TextFormField(
+                      textInputAction: TextInputAction.next,
+                      key: const Key('markObtained'),
+                      controller: _obtainedController,
+                      decoration: const InputDecoration(labelText: 'Obtained'),
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
                       ),
+                      inputFormatters: [_decimalFormatter],
+                      validator: _validateObtained,
                     ),
-                    const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 12),
-                      child: Text('out of'),
-                    ),
-                    Expanded(
-                      child: TextFormField(
-                        key: const Key('markTotal'),
-                        controller: _totalController,
-                        decoration: const InputDecoration(labelText: 'Total'),
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        inputFormatters: [_decimalFormatter],
-                        validator: _validateTotal,
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      key: const Key('markTotal'),
+                      controller: _totalController,
+                      decoration: const InputDecoration(labelText: 'Total'),
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
                       ),
+                      inputFormatters: [_decimalFormatter],
+                      validator: _validateTotal,
                     ),
                   ],
                 ),

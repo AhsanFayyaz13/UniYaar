@@ -102,8 +102,10 @@ class _CourseFormScreenState extends State<CourseFormScreen> {
         key: _formKey,
         child: ListView(
           padding: const EdgeInsets.all(16),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           children: [
             TextFormField(
+              textInputAction: TextInputAction.next,
               controller: _nameController,
               decoration: const InputDecoration(labelText: 'Course name'),
               textCapitalization: TextCapitalization.words,
@@ -116,6 +118,7 @@ class _CourseFormScreenState extends State<CourseFormScreen> {
             ),
             const SizedBox(height: 12),
             TextFormField(
+              textInputAction: TextInputAction.next,
               controller: _shortNameController,
               decoration: const InputDecoration(
                 labelText: 'Short name (optional)',
@@ -124,12 +127,14 @@ class _CourseFormScreenState extends State<CourseFormScreen> {
             ),
             const SizedBox(height: 12),
             TextFormField(
+              textInputAction: TextInputAction.next,
               controller: _codeController,
               decoration: const InputDecoration(labelText: 'Course code'),
               textCapitalization: TextCapitalization.characters,
             ),
             const SizedBox(height: 12),
             TextFormField(
+              textInputAction: TextInputAction.next,
               controller: _creditHoursController,
               decoration: const InputDecoration(labelText: 'Credit hours'),
               keyboardType: const TextInputType.numberWithOptions(
@@ -139,6 +144,7 @@ class _CourseFormScreenState extends State<CourseFormScreen> {
             ),
             const SizedBox(height: 12),
             TextFormField(
+              textInputAction: TextInputAction.next,
               controller: _instructorController,
               decoration: const InputDecoration(
                 labelText: 'Instructor (optional)',
@@ -147,6 +153,7 @@ class _CourseFormScreenState extends State<CourseFormScreen> {
             ),
             const SizedBox(height: 12),
             TextFormField(
+              textInputAction: TextInputAction.next,
               controller: _roomController,
               decoration: const InputDecoration(labelText: 'Room (optional)'),
             ),
@@ -180,6 +187,7 @@ class _CourseFormScreenState extends State<CourseFormScreen> {
             ),
             const SizedBox(height: 16),
             TextFormField(
+              textInputAction: TextInputAction.next,
               controller: _attendanceRuleController,
               decoration: const InputDecoration(
                 labelText: 'Attendance rule (optional, 0.50–0.95)',

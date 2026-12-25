@@ -41,10 +41,12 @@ class StatusColors {
         danger: AppColors.dangerDark,
       );
     }
-    return const StatusColors(
-      success: AppColors.success,
-      warning: AppColors.warning,
-      danger: AppColors.danger,
+    // Shade the palette for text against white and pale surfaces.
+    const shade = Color(0x40000000);
+    return StatusColors(
+      success: Color.alphaBlend(shade, AppColors.success),
+      warning: Color.alphaBlend(shade, AppColors.warning),
+      danger: Color.alphaBlend(shade, AppColors.danger),
     );
   }
 }
@@ -124,6 +126,8 @@ ThemeData _buildTheme({
       backgroundColor: background,
       surfaceTintColor: Colors.transparent,
       centerTitle: false,
+      scrolledUnderElevation: 1,
+      shadowColor: scheme.shadow.withValues(alpha: 0.12),
       titleTextStyle: textTheme.titleLarge?.copyWith(
         color: scheme.onSurface,
         fontWeight: FontWeight.w700,
@@ -177,6 +181,7 @@ ThemeData _buildTheme({
       style: SegmentedButton.styleFrom(minimumSize: const Size(48, 48)),
     ),
     inputDecorationTheme: InputDecorationTheme(
+      errorMaxLines: 4,
       filled: true,
       fillColor: Color.alphaBlend(
         scheme.primary.withValues(alpha: 0.035),

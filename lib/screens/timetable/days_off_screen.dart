@@ -55,6 +55,7 @@ class _DaysOffScreenState extends State<DaysOffScreen> {
       context: context,
       builder: (BuildContext context) {
         return AlertDialog(
+          scrollable: true,
           title: const Text('Add day off'),
           content: Column(
             mainAxisSize: MainAxisSize.min,

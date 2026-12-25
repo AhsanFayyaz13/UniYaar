@@ -116,6 +116,7 @@ class _SlotFormSheetState extends State<SlotFormSheet> {
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
+                  textInputAction: TextInputAction.next,
                   controller: _roomController,
                   decoration: const InputDecoration(labelText: 'Room'),
                 ),
@@ -263,6 +264,7 @@ class _SlotFormSheetState extends State<SlotFormSheet> {
     final bool? confirmed = await showDialog<bool>(
       context: context,
       builder: (BuildContext context) => AlertDialog(
+        scrollable: true,
         title: const Text('Delete this class time?'),
         content: const Text(
           'Its reminders stop. Attendance you already marked is kept.',
@@ -309,6 +311,7 @@ class _SlotFormSheetState extends State<SlotFormSheet> {
           context: context,
           builder: (BuildContext context) {
             return AlertDialog(
+              scrollable: true,
               title: const Text('Class time overlaps'),
               content: const Text(
                 'This class overlaps with another class. Save it anyway?',

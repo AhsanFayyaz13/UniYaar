@@ -79,6 +79,7 @@ class _ComponentFormSheetState extends State<ComponentFormSheet> {
                 ),
                 const SizedBox(height: 16),
                 TextFormField(
+                  textInputAction: TextInputAction.next,
                   key: const Key('componentName'),
                   controller: _nameController,
                   decoration: const InputDecoration(
@@ -92,6 +93,7 @@ class _ComponentFormSheetState extends State<ComponentFormSheet> {
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
+                  textInputAction: TextInputAction.next,
                   key: const Key('componentWeight'),
                   controller: _weightController,
                   decoration: const InputDecoration(
@@ -179,6 +181,7 @@ class _ComponentFormSheetState extends State<ComponentFormSheet> {
     final bool? confirmed = await showDialog<bool>(
       context: context,
       builder: (BuildContext context) => AlertDialog(
+        scrollable: true,
         title: const Text('Delete component?'),
         content: const Text('Its marks will be deleted too.'),
         actions: [

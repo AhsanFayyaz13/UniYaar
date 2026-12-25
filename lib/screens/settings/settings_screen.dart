@@ -430,9 +430,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             const SizedBox(height: 16),
             DropdownButtonFormField<String>(
+              isExpanded: true,
+              isDense: false,
+              itemHeight: null,
               initialValue: _notificationSound,
               decoration: const InputDecoration(
                 labelText: 'Notification sound',
+                helperMaxLines: 6,
                 helperText: 'Used for all UniYaar reminders.',
               ),
               items: [
@@ -826,6 +830,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             return StatefulBuilder(
               builder: (BuildContext context, StateSetter setDialogState) {
                 return AlertDialog(
+                  scrollable: true,
                   title: const Text('Erase all data?'),
                   content: Column(
                     mainAxisSize: MainAxisSize.min,

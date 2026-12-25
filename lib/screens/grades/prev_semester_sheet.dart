@@ -77,6 +77,7 @@ class _PrevSemesterSheetState extends State<PrevSemesterSheet> {
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
+                  textInputAction: TextInputAction.next,
                   key: const Key('prevName'),
                   controller: _nameController,
                   decoration: const InputDecoration(
@@ -90,6 +91,7 @@ class _PrevSemesterSheetState extends State<PrevSemesterSheet> {
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
+                  textInputAction: TextInputAction.next,
                   key: const Key('prevGpa'),
                   controller: _gpaController,
                   decoration: const InputDecoration(labelText: 'GPA or CGPA'),

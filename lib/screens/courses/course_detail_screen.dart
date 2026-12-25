@@ -118,6 +118,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
       final bool? confirmed = await showDialog<bool>(
         context: context,
         builder: (BuildContext context) => AlertDialog(
+          scrollable: true,
           title: Text('Archive ${_course.displayName}?'),
           content: const Text(
             'It leaves Today, the timetable and reminders. Its attendance, '
