@@ -64,6 +64,27 @@ void main() {
     },
   );
 
+  testWidgets('Settings shortcuts keep a semester draft', (tester) async {
+    final repo = _MemorySettingsRepo();
+    await tester.pumpWidget(
+      _settingsHost(repo, _FakeNotificationService(repo)),
+    );
+    await tester.pumpAndSettle();
+    Future<void> jump(String title) async {
+      await tester.tap(find.byTooltip('Jump to section'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey('Jump to $title')));
+      await tester.pumpAndSettle();
+      expect(find.text(title).hitTestable(), findsOneWidget);
+    }
+
+    await jump('Semester');
+    await tester.enterText(find.byType(TextFormField).first, 'Draft term');
+    await jump('Class reminders');
+    await jump('Semester');
+    expect(find.text('Draft term'), findsOneWidget);
+  });
+
   testWidgets('Appearance switches to Dark at once and saves it', (
     WidgetTester tester,
   ) async {

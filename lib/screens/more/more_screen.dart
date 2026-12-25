@@ -27,7 +27,16 @@ class MoreScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('More')),
+      appBar: AppBar(
+        title: const Text('More'),
+        actions: [
+          IconButton(
+            tooltip: 'Open settings',
+            onPressed: () => _open(context, const SettingsScreen()),
+            icon: const Icon(Icons.settings_outlined),
+          ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
         children: [
@@ -92,8 +101,12 @@ class MoreScreen extends StatelessWidget {
 
   /// The UniYaar logo and tagline at the top of More.
   Widget _buildAppHeader(ThemeData theme) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+    return Container(
+      decoration: BoxDecoration(
+        color: theme.colorScheme.primaryContainer,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -103,7 +116,7 @@ class MoreScreen extends StatelessWidget {
           Text(
             appTagline,
             style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+              color: theme.colorScheme.onPrimaryContainer,
             ),
           ),
         ],
@@ -118,7 +131,7 @@ class MoreScreen extends StatelessWidget {
     required VoidCallback onTap,
   }) {
     return ListTile(
-      leading: Icon(icon),
+      leading: CircleAvatar(radius: 20, child: Icon(icon, size: 22)),
       title: Text(title),
       subtitle: Text(subtitle),
       trailing: const Icon(Icons.chevron_right),

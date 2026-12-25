@@ -30,6 +30,31 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
+  static const _sections = {
+    'Appearance': Icons.palette_outlined,
+    'Semester': Icons.calendar_today_outlined,
+    'Attendance': Icons.fact_check_outlined,
+    'Class reminders': Icons.notifications_outlined,
+    'More settings': Icons.tune,
+    'Privacy': Icons.lock_outline,
+    'Erase all data': Icons.delete_outline,
+  };
+  final _anchors = {for (final name in _sections.keys) name: GlobalKey()};
+
+  void _jump(String name) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final target = _anchors[name]?.currentContext;
+    if (target != null) {
+      Scrollable.ensureVisible(
+        target,
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 300),
+        curve: Curves.easeOut,
+      );
+    }
+  }
+
   final GlobalKey<FormState> _semesterFormKey = GlobalKey<FormState>();
   final TextEditingController _semesterNameController = TextEditingController();
   Future<Map<String, String>>? _settingsFuture;
@@ -188,7 +213,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
+      appBar: AppBar(
+        title: const Text('Settings'),
+        actions: [
+          PopupMenuButton<String>(
+            tooltip: 'Jump to section',
+            icon: const Icon(Icons.format_list_bulleted),
+            onSelected: _jump,
+            itemBuilder: (_) => [
+              for (final name in _sections.keys)
+                PopupMenuItem(
+                  value: name,
+                  key: ValueKey('Jump to $name'),
+                  child: Text(name),
+                ),
+            ],
+          ),
+        ],
+      ),
       body: FutureBuilder<Map<String, String>>(
         future: _settingsFuture,
         builder:
@@ -226,251 +268,263 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Widget _buildSettings() {
-    return ListView(
+    // Keep the seven section anchors mounted, including those off screen.
+    return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-      children: [
-        // Photo, name and semester; tap to edit About you.
-        const ProfileCard(),
-        const SizedBox(height: 12),
-        _buildAppearance(),
-        _section('Semester', [
-          Form(
-            key: _semesterFormKey,
-            child: TextFormField(
-              controller: _semesterNameController,
-              decoration: const InputDecoration(labelText: 'Semester name'),
-              textCapitalization: TextCapitalization.words,
-              validator: (String? value) {
-                if (value == null || value.trim().isEmpty) {
-                  return 'Enter a semester name.';
-                }
-                return null;
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Photo, name and semester; tap to edit About you.
+          const ProfileCard(),
+          const SizedBox(height: 12),
+          _buildAppearance(),
+          _section('Semester', [
+            Form(
+              key: _semesterFormKey,
+              child: TextFormField(
+                controller: _semesterNameController,
+                decoration: const InputDecoration(labelText: 'Semester name'),
+                textCapitalization: TextCapitalization.words,
+                validator: (String? value) {
+                  if (value == null || value.trim().isEmpty) {
+                    return 'Enter a semester name.';
+                  }
+                  return null;
+                },
+              ),
+            ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: _saving
+                  ? null
+                  : () => _pickSemesterDate(isStart: true),
+              icon: const Icon(Icons.calendar_today),
+              label: Text(
+                _dateLabel('Starts', _semesterStart, 'Choose start date'),
+              ),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: _saving
+                  ? null
+                  : () => _pickSemesterDate(isStart: false),
+              icon: const Icon(Icons.event),
+              label: Text(_dateLabel('Ends', _semesterEnd, 'Choose end date')),
+            ),
+            const SizedBox(height: 12),
+            _saveButton(
+              label: 'Save semester',
+              onPressed: _saveSemester,
+              visible: _hasChanges(_semesterValues(), _savedSemester),
+            ),
+          ]),
+          _section('Attendance', [
+            Text('Attendance rule: ${(_attendanceRule * 100).round()}%'),
+            Slider(
+              value: _attendanceRule,
+              min: minAttendanceRule,
+              max: maxAttendanceRule,
+              divisions: 45,
+              label: '${(_attendanceRule * 100).round()}%',
+              onChanged: _saving
+                  ? null
+                  : (double value) {
+                      setState(() {
+                        _attendanceRule = value;
+                      });
+                    },
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Strict attendance rule'),
+              value: _attendanceStrict,
+              onChanged: _saving
+                  ? null
+                  : (bool value) {
+                      setState(() {
+                        _attendanceStrict = value;
+                      });
+                    },
+            ),
+            const Text(
+              'IIUI needs more than 75% attendance to sit the final exam, so exactly 75% is shown as short. Switch this off if your university accepts 75%.',
+            ),
+            const SizedBox(height: 12),
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment<String>(
+                  value: attendanceModeAsk,
+                  label: Text('Ask me'),
+                ),
+                ButtonSegment<String>(
+                  value: attendanceModeAuto,
+                  label: Text('Auto-present'),
+                ),
+              ],
+              selected: {_attendanceMode},
+              onSelectionChanged: _saving
+                  ? null
+                  : (Set<String> selection) {
+                      setState(() {
+                        _attendanceMode = selection.single;
+                      });
+                    },
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              "Ask me: after each class you'll get a notification with Present / Absent / Cancelled buttons. Auto-present: every class counts as attended unless you mark it otherwise. Only use this if you rarely miss classes.",
+            ),
+            _saveButton(
+              label: 'Save attendance settings',
+              onPressed: _saveAttendanceSettings,
+              visible: _hasChanges(_attendanceValues(), _savedAttendance),
+            ),
+          ]),
+          _section('Class reminders', [
+            Text(
+              _reminderMinutes == 0
+                  ? 'Class reminders are off'
+                  : 'Remind me $_reminderMinutes minutes before class',
+            ),
+            Slider(
+              value: _reminderMinutes.toDouble(),
+              min: minReminderMinutes.toDouble(),
+              max: maxReminderMinutes.toDouble(),
+              divisions: maxReminderMinutes - minReminderMinutes,
+              label: '$_reminderMinutes min',
+              onChanged: _saving
+                  ? null
+                  : (double value) {
+                      setState(() {
+                        _reminderMinutes = value.round();
+                      });
+                    },
+            ),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final int minutes in reminderQuickChips)
+                  ChoiceChip(
+                    label: Text('$minutes min'),
+                    selected: _reminderMinutes == minutes,
+                    onSelected: _saving
+                        ? null
+                        : (bool selected) {
+                            if (selected) {
+                              setState(() {
+                                _reminderMinutes = minutes;
+                              });
+                            }
+                          },
+                  ),
+              ],
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Precise reminders'),
+              value: _preciseReminders,
+              onChanged: _saving ? null : _setPreciseReminders,
+            ),
+            const Text(
+              "Android may deliver reminders a few minutes late to save battery. Turn this on to allow exact timing. You'll be asked to allow 'Alarms & reminders'.",
+            ),
+            const SizedBox(height: 16),
+            DropdownButtonFormField<String>(
+              initialValue: _notificationSound,
+              decoration: const InputDecoration(
+                labelText: 'Notification sound',
+                helperText: 'Used for all UniYaar reminders.',
+              ),
+              items: [
+                for (final MapEntry<String, String> option
+                    in notificationSounds.entries)
+                  DropdownMenuItem<String>(
+                    value: option.key,
+                    child: Text(option.value),
+                  ),
+              ],
+              onChanged: _saving
+                  ? null
+                  : (String? value) {
+                      if (value != null) {
+                        setState(() {
+                          _notificationSound = value;
+                        });
+                      }
+                    },
+            ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: _saving ? null : _playTestSound,
+                icon: const Icon(Icons.volume_up_outlined),
+                label: const Text('Test sound'),
+              ),
+            ),
+            _saveButton(
+              label: 'Save reminder settings',
+              onPressed: _saveReminderSettings,
+              visible: _hasChanges(_reminderValues(), _savedReminders),
+            ),
+          ]),
+          _section('More settings', [
+            ClassroomConnectionCard(
+              syncCoordinator: context.read<ClassroomSyncCoordinator>(),
+              classroomRepo: context.read<ClassroomRepo>(),
+              courseRepo: context.read<CourseRepo>(),
+              settingsRepo: _settingsRepo!,
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.directions_bus_outlined),
+              title: const Text('Bus routes'),
+              subtitle: const Text('Your stop, departures and bus reminders.'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (BuildContext context) => const BusScreen(),
+                  ),
+                );
               },
             ),
-          ),
-          const SizedBox(height: 12),
-          OutlinedButton.icon(
-            onPressed: _saving ? null : () => _pickSemesterDate(isStart: true),
-            icon: const Icon(Icons.calendar_today),
-            label: Text(
-              _dateLabel('Starts', _semesterStart, 'Choose start date'),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.grade_outlined),
+              title: const Text('Grading scale'),
+              subtitle: const Text('Letters, minimum % and grade points.'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (BuildContext context) =>
+                        const GradingScaleScreen(),
+                  ),
+                );
+              },
             ),
-          ),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: _saving ? null : () => _pickSemesterDate(isStart: false),
-            icon: const Icon(Icons.event),
-            label: Text(_dateLabel('Ends', _semesterEnd, 'Choose end date')),
-          ),
-          const SizedBox(height: 12),
-          _saveButton(
-            label: 'Save semester',
-            onPressed: _saveSemester,
-            visible: _hasChanges(_semesterValues(), _savedSemester),
-          ),
-        ]),
-        _section('Attendance', [
-          Text('Attendance rule: ${(_attendanceRule * 100).round()}%'),
-          Slider(
-            value: _attendanceRule,
-            min: minAttendanceRule,
-            max: maxAttendanceRule,
-            divisions: 45,
-            label: '${(_attendanceRule * 100).round()}%',
-            onChanged: _saving
-                ? null
-                : (double value) {
-                    setState(() {
-                      _attendanceRule = value;
-                    });
-                  },
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Strict attendance rule'),
-            value: _attendanceStrict,
-            onChanged: _saving
-                ? null
-                : (bool value) {
-                    setState(() {
-                      _attendanceStrict = value;
-                    });
-                  },
-          ),
-          const Text(
-            'IIUI needs more than 75% attendance to sit the final exam, so exactly 75% is shown as short. Switch this off if your university accepts 75%.',
-          ),
-          const SizedBox(height: 12),
-          SegmentedButton<String>(
-            segments: const [
-              ButtonSegment<String>(
-                value: attendanceModeAsk,
-                label: Text('Ask me'),
+          ]),
+          _section('Privacy', const [
+            Text(
+              'UniYaar stores your data on this phone. Google Classroom is read-only; its data stays on this phone and is only used for your tasks and reminders.',
+            ),
+          ]),
+          _section('Erase all data', [
+            const Text(
+              'Delete your local UniYaar data and return to setup. This cannot be undone.',
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.error,
               ),
-              ButtonSegment<String>(
-                value: attendanceModeAuto,
-                label: Text('Auto-present'),
-              ),
-            ],
-            selected: {_attendanceMode},
-            onSelectionChanged: _saving
-                ? null
-                : (Set<String> selection) {
-                    setState(() {
-                      _attendanceMode = selection.single;
-                    });
-                  },
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            "Ask me: after each class you'll get a notification with Present / Absent / Cancelled buttons. Auto-present: every class counts as attended unless you mark it otherwise. Only use this if you rarely miss classes.",
-          ),
-          _saveButton(
-            label: 'Save attendance settings',
-            onPressed: _saveAttendanceSettings,
-            visible: _hasChanges(_attendanceValues(), _savedAttendance),
-          ),
-        ]),
-        _section('Class reminders', [
-          Text(
-            _reminderMinutes == 0
-                ? 'Class reminders are off'
-                : 'Remind me $_reminderMinutes minutes before class',
-          ),
-          Slider(
-            value: _reminderMinutes.toDouble(),
-            min: minReminderMinutes.toDouble(),
-            max: maxReminderMinutes.toDouble(),
-            divisions: maxReminderMinutes - minReminderMinutes,
-            label: '$_reminderMinutes min',
-            onChanged: _saving
-                ? null
-                : (double value) {
-                    setState(() {
-                      _reminderMinutes = value.round();
-                    });
-                  },
-          ),
-          Wrap(
-            spacing: 8,
-            children: [
-              for (final int minutes in reminderQuickChips)
-                ChoiceChip(
-                  label: Text('$minutes min'),
-                  selected: _reminderMinutes == minutes,
-                  onSelected: _saving
-                      ? null
-                      : (bool selected) {
-                          if (selected) {
-                            setState(() {
-                              _reminderMinutes = minutes;
-                            });
-                          }
-                        },
-                ),
-            ],
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Precise reminders'),
-            value: _preciseReminders,
-            onChanged: _saving ? null : _setPreciseReminders,
-          ),
-          const Text(
-            "Android may deliver reminders a few minutes late to save battery. Turn this on to allow exact timing. You'll be asked to allow 'Alarms & reminders'.",
-          ),
-          const SizedBox(height: 16),
-          DropdownButtonFormField<String>(
-            initialValue: _notificationSound,
-            decoration: const InputDecoration(
-              labelText: 'Notification sound',
-              helperText: 'Used for all UniYaar reminders.',
+              onPressed: _saving ? null : _confirmEraseAllData,
+              icon: const Icon(Icons.delete_outline),
+              label: const Text('Erase all data'),
             ),
-            items: [
-              for (final MapEntry<String, String> option
-                  in notificationSounds.entries)
-                DropdownMenuItem<String>(
-                  value: option.key,
-                  child: Text(option.value),
-                ),
-            ],
-            onChanged: _saving
-                ? null
-                : (String? value) {
-                    if (value != null) {
-                      setState(() {
-                        _notificationSound = value;
-                      });
-                    }
-                  },
-          ),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              onPressed: _saving ? null : _playTestSound,
-              icon: const Icon(Icons.volume_up_outlined),
-              label: const Text('Test sound'),
-            ),
-          ),
-          _saveButton(
-            label: 'Save reminder settings',
-            onPressed: _saveReminderSettings,
-            visible: _hasChanges(_reminderValues(), _savedReminders),
-          ),
-        ]),
-        _section('More settings', [
-          ClassroomConnectionCard(
-            syncCoordinator: context.read<ClassroomSyncCoordinator>(),
-            classroomRepo: context.read<ClassroomRepo>(),
-            courseRepo: context.read<CourseRepo>(),
-            settingsRepo: _settingsRepo!,
-          ),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.directions_bus_outlined),
-            title: const Text('Bus routes'),
-            subtitle: const Text('Your stop, departures and bus reminders.'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () {
-              Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (BuildContext context) => const BusScreen(),
-                ),
-              );
-            },
-          ),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.grade_outlined),
-            title: const Text('Grading scale'),
-            subtitle: const Text('Letters, minimum % and grade points.'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () {
-              Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (BuildContext context) => const GradingScaleScreen(),
-                ),
-              );
-            },
-          ),
-        ]),
-        _section('Privacy', const [
-          Text(
-            'UniYaar stores your data on this phone. Google Classroom is read-only; its data stays on this phone and is only used for your tasks and reminders.',
-          ),
-        ]),
-        _section('Erase all data', [
-          const Text(
-            'Delete your local UniYaar data and return to setup. This cannot be undone.',
-          ),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: _saving ? null : _confirmEraseAllData,
-            icon: const Icon(Icons.delete_outline),
-            label: const Text('Erase all data'),
-          ),
-        ]),
-      ],
+          ]),
+        ],
+      ),
     );
   }
 
@@ -522,14 +576,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Widget _section(String title, List<Widget> children) {
+    final colors = Theme.of(context).colorScheme;
+    final accent = title == 'Erase all data' ? colors.error : colors.primary;
     return Card(
+      key: _anchors[title],
       margin: const EdgeInsets.only(bottom: 12),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(title, style: Theme.of(context).textTheme.titleMedium),
+            Row(
+              children: [
+                Icon(_sections[title], color: accent, size: 21),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      title,
+                      style: Theme.of(context).textTheme.titleMedium
+                          ?.copyWith(color: accent),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            const Divider(),
             const SizedBox(height: 8),
             ...children,
           ],

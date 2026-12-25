@@ -102,6 +102,26 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('About you')),
+      bottomNavigationBar: _loading
+          ? null
+          : SafeArea(
+              child: // Rebuilds when a field changes, to show Save only then.
+              ListenableBuilder(
+                listenable: _controllers.changes,
+                builder: (BuildContext context, Widget? child) {
+                  if (!_hasChanges()) {
+                    return const SizedBox.shrink();
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                    child: FilledButton(
+                      onPressed: _saving ? null : _save,
+                      child: Text(_saving ? 'Saving…' : 'Save'),
+                    ),
+                  );
+                },
+              ),
+            ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : Form(
@@ -114,19 +134,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     photoService: widget.photoService,
                   ),
                   const SizedBox(height: 20),
-                  // Rebuilds when a field changes, to show Save only then.
-                  ListenableBuilder(
-                    listenable: _controllers.changes,
-                    builder: (BuildContext context, Widget? child) {
-                      if (!_hasChanges()) {
-                        return const SizedBox.shrink();
-                      }
-                      return FilledButton(
-                        onPressed: _saving ? null : _save,
-                        child: Text(_saving ? 'Saving…' : 'Save'),
-                      );
-                    },
-                  ),
                 ],
               ),
             ),
