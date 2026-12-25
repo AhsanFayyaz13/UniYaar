@@ -63,6 +63,7 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
   final StudentProfileControllers _profile = StudentProfileControllers();
 
   int _currentStep = 0;
+  bool _editing = false;
   // The semester name UniYaar filled in, so it can be updated if the student
   // goes back and changes their semester, but not if they typed their own.
   String _suggestedSemesterName = '';
@@ -115,7 +116,8 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
     }
     if (_currentStep < _lastStep) {
       setState(() {
-        _currentStep++;
+        _currentStep = _editing ? _lastStep : _currentStep + 1;
+        _editing = false;
       });
       return;
     }
@@ -225,21 +227,18 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
               const SizedBox(height: 8),
               ClipRRect(
                 borderRadius: BorderRadius.circular(8),
-                child: LinearProgressIndicator(
-                  value: (_currentStep + 1) / steps.length,
-                  minHeight: 8,
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(end: (_currentStep + 1) / steps.length),
+                  duration: const Duration(milliseconds: 220),
+                  builder: (context, progress, _) =>
+                      LinearProgressIndicator(value: progress, minHeight: 7),
                 ),
               ),
               const SizedBox(height: 20),
               Expanded(
                 child: SingleChildScrollView(
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 150),
-                    child: KeyedSubtree(
-                      key: ValueKey<int>(_currentStep),
-                      child: steps[_currentStep],
-                    ),
-                  ),
+                  key: ValueKey<int>(_currentStep),
+                  child: steps[_currentStep],
                 ),
               ),
               const SizedBox(height: 12),
@@ -552,6 +551,46 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
     );
   }
 
+  Widget _review() {
+    final timetable = switch (_timetableChoice) {
+      'manual' => 'Add courses manually',
+      'import' => 'Import timetable',
+      _ => 'Set up later',
+    };
+    final details = [
+      '${_profile.name.text} · ${_profile.degree.text}',
+      '${_semesterNameController.text}\n${_semesterStartController.text} – ${_semesterEndController.text}',
+      _attendanceMode == attendanceModeAsk ? 'Ask after class' : 'Auto-present',
+      switch (_rulesPreset) {
+        presetIiui => iiuiPresetName,
+        presetHec => hecPresetName,
+        _ => 'Custom',
+      },
+      _importExams ? '$timetable · Import exams' : timetable,
+      'Manage optional connection',
+    ];
+    return Card(
+      child: Column(
+        children: [
+          for (int i = 0; i < details.length; i++) ...[
+            if (i > 0) const Divider(indent: 16, endIndent: 16),
+            ListTile(
+              title: Text(_stepNames[i]),
+              subtitle: Text(details[i]),
+              trailing: const Icon(Icons.edit_outlined, size: 20),
+              onTap: _saveFuture != null
+                  ? null
+                  : () => setState(() {
+                      _editing = true;
+                      _currentStep = i;
+                    }),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _buildNotificationsStep() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -610,6 +649,10 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
             'Notifications are off. You can enable them later in Android '
             'settings.',
           ),
+        const SizedBox(height: 20),
+        Text('Review setup', style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 8),
+        _review(),
       ],
     );
   }
@@ -727,7 +770,7 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
 
     return Row(
       children: [
-        if (_currentStep > 0) ...[
+        if (_currentStep > 0 && !_editing) ...[
           Expanded(
             child: OutlinedButton(onPressed: _back, child: const Text('Back')),
           ),
@@ -738,7 +781,11 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
           child: FilledButton(
             onPressed: _continue,
             child: Text(
-              _currentStep == _lastStep ? 'Finish setup' : 'Continue',
+              _currentStep == _lastStep
+                  ? 'Finish setup'
+                  : _editing
+                  ? 'Return to review'
+                  : 'Continue',
             ),
           ),
         ),

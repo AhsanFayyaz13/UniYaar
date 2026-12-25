@@ -1,7 +1,5 @@
 // Opens local storage and routes first launch to setup before the home shell.
 
-import 'dart:async';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -48,11 +46,17 @@ class _AppStartupGateState extends State<AppStartupGate> {
     });
   }
 
-  void _completeSetup(SetupFollowUp followUp) {
+  bool _opening = false;
+
+  Future<void> _completeSetup(SetupFollowUp followUp) async {
+    if (_opening) return;
+    _opening = true;
+    // Today reads the schedule when it first mounts.
+    await _openSelectedSetupFlows(followUp);
+    if (!mounted) return;
     setState(() {
       _setupStatus = Future<bool>.value(true);
     });
-    unawaited(_openSelectedSetupFlows(followUp));
   }
 
   Future<void> _openSelectedSetupFlows(SetupFollowUp followUp) async {
@@ -93,7 +97,7 @@ class _AppStartupGateState extends State<AppStartupGate> {
   Widget build(BuildContext context) {
     final Future<bool>? setupStatus = _setupStatus;
     if (setupStatus == null) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return const _StartupProgress();
     }
 
     final SettingsRepo settingsRepo = Provider.of<SettingsRepo>(
@@ -106,9 +110,7 @@ class _AppStartupGateState extends State<AppStartupGate> {
       future: setupStatus,
       builder: (BuildContext context, AsyncSnapshot<bool> snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
-          return const Scaffold(
-            body: Center(child: CircularProgressIndicator()),
-          );
+          return const _StartupProgress();
         }
         if (snapshot.hasError) {
           // Technical details go to the debug log, not the screen.
@@ -129,6 +131,32 @@ class _AppStartupGateState extends State<AppStartupGate> {
           onComplete: _completeSetup,
         );
       },
+    );
+  }
+}
+
+class _StartupProgress extends StatelessWidget {
+  const _StartupProgress();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Scaffold(
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.school_rounded,
+              size: 56,
+              color: theme.colorScheme.primary,
+            ),
+            Text('UniYaar', style: theme.textTheme.headlineSmall),
+            const SizedBox(height: 20),
+            const SizedBox(width: 120, child: LinearProgressIndicator()),
+          ],
+        ),
+      ),
     );
   }
 }

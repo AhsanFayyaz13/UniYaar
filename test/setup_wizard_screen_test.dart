@@ -105,10 +105,19 @@ void main() {
     // Classroom is optional: Continue moves on without connecting.
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
+    expect(find.text('Review setup'), findsOneWidget);
+    await tester.ensureVisible(find.text('About you'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('About you'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('profileName')), 'Ali');
+    await tester.tap(find.text('Return to review'));
+    await tester.pumpAndSettle();
+    expect(find.text('Step 7 of 7'), findsOneWidget);
     await tester.tap(find.text('Finish setup'));
     await tester.pumpAndSettle();
 
-    expect(settingsRepo.savedProfile[SettingsKeys.studentName], 'Ahsan');
+    expect(settingsRepo.savedProfile[SettingsKeys.studentName], 'Ali');
     expect(settingsRepo.savedProfile[SettingsKeys.studentDegree], 'BSCS');
     expect(settingsRepo.savedProfile[SettingsKeys.studentSemester], '7');
     expect(settingsRepo.savedProfile[SettingsKeys.studentPhoto], '');

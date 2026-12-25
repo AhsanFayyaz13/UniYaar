@@ -53,7 +53,11 @@ const double appCornerRadius = 12;
 
 /// The light theme (the default in SPEC §11).
 ThemeData buildAppTheme() {
-  final ColorScheme scheme = ColorScheme.fromSeed(seedColor: AppColors.seed);
+  final ColorScheme scheme = ColorScheme.fromSeed(
+    seedColor: AppColors.seed,
+    primary: AppColors.seed,
+    surface: Colors.white,
+  );
   return _buildTheme(
     scheme: scheme,
     background: AppColors.background,
@@ -66,11 +70,13 @@ ThemeData buildDarkAppTheme() {
   final ColorScheme scheme = ColorScheme.fromSeed(
     seedColor: AppColors.seed,
     brightness: Brightness.dark,
+    primary: const Color(0xFFBDBAFF),
+    surface: const Color(0xFF181B27),
   );
   return _buildTheme(
     scheme: scheme,
     background: AppColors.backgroundDark,
-    cardColor: scheme.surfaceContainer,
+    cardColor: scheme.surface,
   );
 }
 
@@ -87,7 +93,12 @@ ThemeData _buildTheme({
   // Cards are flat with a thin outline instead of a shadow.
   final RoundedRectangleBorder outlined = RoundedRectangleBorder(
     borderRadius: BorderRadius.circular(appCornerRadius),
-    side: BorderSide(color: scheme.outlineVariant),
+    side: BorderSide(
+      color: Color.alphaBlend(
+        scheme.outlineVariant.withValues(alpha: 0.55),
+        cardColor,
+      ),
+    ),
   );
   // ThemeData's own text theme only has colours; Flutter adds the font sizes
   // later. The app bar and list styles below are built from it, so merge
@@ -128,7 +139,7 @@ ThemeData _buildTheme({
     // Today, so all screens look alike.
     listTileTheme: ListTileThemeData(
       shape: rounded,
-      iconColor: scheme.onSurfaceVariant,
+      iconColor: scheme.primary,
       titleTextStyle: textTheme.titleMedium?.copyWith(color: scheme.onSurface),
       subtitleTextStyle: textTheme.bodyMedium?.copyWith(
         color: scheme.onSurfaceVariant,
@@ -166,6 +177,15 @@ ThemeData _buildTheme({
       style: SegmentedButton.styleFrom(minimumSize: const Size(48, 48)),
     ),
     inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: Color.alphaBlend(
+        scheme.primary.withValues(alpha: 0.035),
+        cardColor,
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(appCornerRadius),
+        borderSide: BorderSide(color: scheme.outlineVariant),
+      ),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(appCornerRadius),
       ),
@@ -174,6 +194,16 @@ ThemeData _buildTheme({
       linearTrackColor: scheme.surfaceContainerHighest,
     ),
     dividerTheme: DividerThemeData(color: scheme.outlineVariant, space: 1),
-    snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: cardColor,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+    ),
+    dialogTheme: DialogThemeData(backgroundColor: cardColor, shape: rounded),
+    snackBarTheme: SnackBarThemeData(
+      shape: rounded,
+      behavior: SnackBarBehavior.floating,
+    ),
   );
 }
