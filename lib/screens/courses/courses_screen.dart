@@ -3,6 +3,9 @@
 // Pull down to reload.
 
 import 'package:material_ui/material_ui.dart';
+
+import '../../widgets/local_search_field.dart';
+
 import 'package:provider/provider.dart';
 
 import '../../models/course.dart';
@@ -24,6 +27,12 @@ class _CoursesScreenState extends State<CoursesScreen> {
   CourseRepo? _courseRepo;
   Future<List<Course>>? _coursesFuture;
   bool _showArchived = false;
+  final _search = TextEditingController();
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   @override
   void didChangeDependencies() {
@@ -76,6 +85,7 @@ class _CoursesScreenState extends State<CoursesScreen> {
             tooltip: _showArchived ? 'Show courses' : 'Show archived courses',
             onPressed: () {
               setState(() {
+                _search.clear();
                 _showArchived = !_showArchived;
                 _coursesFuture = _loadCourses();
               });
@@ -83,11 +93,6 @@ class _CoursesScreenState extends State<CoursesScreen> {
             icon: Icon(
               _showArchived ? Icons.school_outlined : Icons.archive_outlined,
             ),
-          ),
-          IconButton(
-            tooltip: 'Add course',
-            onPressed: _addCourse,
-            icon: const Icon(Icons.add),
           ),
         ],
       ),
@@ -105,16 +110,38 @@ class _CoursesScreenState extends State<CoursesScreen> {
               onRetry: _reload,
             );
           }
+          final query = _search.text.trim().toLowerCase();
+          final matches = courses.where(
+            (course) => [
+              course.name,
+              course.shortName,
+              course.code,
+              course.instructor,
+              course.room,
+              course.section,
+            ].any((field) => field?.toLowerCase().contains(query) ?? false),
+          );
           return RefreshIndicator(
             onRefresh: _reload,
             child: courses.isEmpty
                 ? _buildEmpty()
-                : ListView.builder(
+                : ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
-                    itemCount: courses.length,
-                    itemBuilder: (BuildContext context, int index) =>
-                        _buildCourseCard(courses[index]),
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+                    children: [
+                      LocalSearchField(
+                        label: 'Search courses',
+                        controller: _search,
+                        onChanged: () => setState(() {}),
+                      ),
+                      const SizedBox(height: 12),
+                      if (matches.isEmpty)
+                        const ListTile(
+                          title: Text('No matching courses'),
+                          subtitle: Text('Try a code, teacher or room.'),
+                        ),
+                      for (final course in matches) _buildCourseCard(course),
+                    ],
                   ),
           );
         },
@@ -171,11 +198,16 @@ class _CoursesScreenState extends State<CoursesScreen> {
           child: Text(initial, style: const TextStyle(color: Colors.white)),
         ),
         title: Text(course.displayName),
-        subtitle: Text('$code · ${course.creditHours} credits'),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [?badge, const Icon(Icons.chevron_right)],
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('$code · ${course.creditHours} credits'),
+            if (course.instructor?.isNotEmpty ?? false)
+              Text(course.instructor!),
+            ?badge,
+          ],
         ),
+        trailing: const Icon(Icons.chevron_right),
         onTap: () => _openCourse(course),
       ),
     );

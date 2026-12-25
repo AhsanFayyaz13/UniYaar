@@ -31,6 +31,7 @@ class CourseAttendanceTab extends StatefulWidget {
 }
 
 class _CourseAttendanceTabState extends State<CourseAttendanceTab> {
+  bool _absencesOnly = false;
   AttendanceRepo? _repo;
   Future<_AttendanceData>? _dataFuture;
 
@@ -133,6 +134,19 @@ class _CourseAttendanceTabState extends State<CourseAttendanceTab> {
               AttendanceMeterCard(courseAttendance: data.meter!),
             const SizedBox(height: 8),
             Text('Classes', style: Theme.of(context).textTheme.titleMedium),
+            if (data.records.isNotEmpty)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: FilterChip(
+                  label: const Text('Absences only'),
+                  selected: _absencesOnly,
+                  onSelected: (value) => setState(() => _absencesOnly = value),
+                ),
+              ),
+            if (_absencesOnly &&
+                data.records.isNotEmpty &&
+                !data.records.any((record) => record.status == 'absent'))
+              const ListTile(title: Text('No absences recorded.')),
             if (data.records.isEmpty)
               const Card(
                 child: ListTile(
@@ -144,17 +158,18 @@ class _CourseAttendanceTabState extends State<CourseAttendanceTab> {
                 ),
               ),
             for (final AttendanceRecord record in data.records)
-              Card(
-                child: ListTile(
-                  leading: Icon(_statusIcon(record.status)),
-                  title: Text(_formatDate(record.date)),
-                  subtitle: Text(_statusLabel(record.status)),
-                  trailing: record.source == sourceAuto
-                      ? const Text('auto', style: TextStyle(fontSize: 12))
-                      : const Icon(Icons.edit_outlined),
-                  onTap: () => _changeRecord(record),
+              if (!_absencesOnly || record.status == "absent")
+                Card(
+                  child: ListTile(
+                    leading: Icon(_statusIcon(record.status)),
+                    title: Text(_formatDate(record.date)),
+                    subtitle: Text(_statusLabel(record.status)),
+                    trailing: record.source == sourceAuto
+                        ? const Text('auto', style: TextStyle(fontSize: 12))
+                        : const Icon(Icons.edit_outlined),
+                    onTap: () => _changeRecord(record),
+                  ),
                 ),
-              ),
           ],
         );
       },

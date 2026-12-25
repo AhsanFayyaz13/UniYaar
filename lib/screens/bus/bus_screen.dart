@@ -24,6 +24,7 @@ class BusScreen extends StatefulWidget {
 }
 
 class _BusScreenState extends State<BusScreen> {
+  bool _todayOnly = false;
   BusRouteRepo? _repo;
   BusScheduleService? _scheduleService;
   NotificationService? _notificationService;
@@ -222,7 +223,26 @@ class _BusScreenState extends State<BusScreen> {
           return ListView(
             padding: const EdgeInsets.only(top: 8, bottom: 96),
             children: [
-              BusScheduleCard(week: data.week),
+              if (data.week.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Wrap(
+                    spacing: 8,
+                    children: [
+                      ChoiceChip(
+                        label: const Text('Today'),
+                        selected: _todayOnly,
+                        onSelected: (_) => setState(() => _todayOnly = true),
+                      ),
+                      ChoiceChip(
+                        label: const Text('Week'),
+                        selected: !_todayOnly,
+                        onSelected: (_) => setState(() => _todayOnly = false),
+                      ),
+                    ],
+                  ),
+                ),
+              BusScheduleCard(week: data.week, todayOnly: _todayOnly),
               if (hasEnabledRoute && !data.notificationsEnabled)
                 _buildNotificationPermissionCard(),
               if (data.routes.isEmpty)
@@ -255,6 +275,7 @@ class _BusScreenState extends State<BusScreen> {
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       child: ExpansionTile(
+        key: PageStorageKey<int>(routeId),
         leading: const Icon(Icons.directions_bus_outlined),
         title: Text(route.name),
         subtitle: Text(

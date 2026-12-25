@@ -722,22 +722,17 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
   }
 
   Widget _buildProgress(bool isTimetable) {
-    final List<String> steps = isTimetable
-        ? const ['File', 'Layout', 'Batch', 'Your classes', 'Review']
-        : const ['File', 'Batch', 'Your exams', 'Review'];
-    return Wrap(
-      spacing: 6,
-      runSpacing: 4,
-      children: [
-        for (int index = 0; index < steps.length; index++)
-          Chip(
-            visualDensity: VisualDensity.compact,
-            label: Text(steps[index]),
-            backgroundColor: index == steps.length - 1
-                ? Theme.of(context).colorScheme.primaryContainer
-                : null,
-          ),
-      ],
+    final ready = _batch != null;
+    return ListTile(
+      leading: Icon(ready ? Icons.fact_check_outlined : Icons.groups_outlined),
+      title: Text(ready ? 'Review selected items' : 'Choose your batch'),
+      subtitle: Text(
+        isTimetable
+            ? 'Timetable · ${_timetableSheet?.name ?? ""}'
+            : 'Exams · ${_examSheet?.name ?? ""}',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
     );
   }
 

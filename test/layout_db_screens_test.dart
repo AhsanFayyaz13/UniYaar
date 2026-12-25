@@ -33,6 +33,7 @@ import 'package:uniyaar/screens/bus/bus_import_screen.dart';
 import 'package:uniyaar/screens/bus/bus_screen.dart';
 import 'package:uniyaar/screens/classroom/classroom_screen.dart';
 import 'package:uniyaar/screens/courses/course_detail_screen.dart';
+import 'package:uniyaar/screens/courses/courses_screen.dart';
 import 'package:uniyaar/screens/home_shell.dart';
 import 'package:uniyaar/screens/timetable/days_off_screen.dart';
 import 'package:uniyaar/screens/timetable/timetable_screen.dart';
@@ -68,6 +69,33 @@ void main() {
 
   tearDownAll(() async {
     await AppDatabase.close();
+  });
+
+  testWidgets('Courses filters by code and clears search', (tester) async {
+    await tester.pumpWidget(
+      _withRealRepos(testApp(1, Brightness.light, const CoursesScreen())),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'missing');
+    await tester.pump();
+    expect(find.text('No matching courses'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'cs363');
+    await tester.pump();
+    expect(find.text(savedCourse.displayName), findsOneWidget);
+    await tester.tap(find.byTooltip('Clear search'));
+    await tester.pump();
+    expect(find.byTooltip('Clear search'), findsNothing);
+  });
+
+  testWidgets('Week preview groups slots by weekday', (tester) async {
+    await tester.pumpWidget(
+      _withRealRepos(testApp(1, Brightness.light, const TimetableScreen())),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Week'));
+    await tester.pumpAndSettle();
+    expect(find.text('Monday'), findsOneWidget);
+    expect(find.text('Tuesday'), findsOneWidget);
   });
 
   testWidgets('Today shows the nearest deadline only once', (tester) async {

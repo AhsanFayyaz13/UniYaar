@@ -308,15 +308,13 @@ class _BusImportScreenState extends State<BusImportScreen> {
     final ParsedBusSheet sheet = _sheet!;
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.all(12),
-          child: Wrap(
-            spacing: 6,
-            children: const [
-              Chip(label: Text('File')),
-              Chip(label: Text('Layout')),
-              Chip(label: Text('Review')),
-            ],
+        ListTile(
+          leading: const Icon(Icons.directions_bus_outlined),
+          title: const Text('Review departures'),
+          subtitle: Text(
+            sheet.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
         ),
         if (_sheets.length > 1)

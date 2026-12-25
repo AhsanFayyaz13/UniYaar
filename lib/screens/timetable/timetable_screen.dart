@@ -29,6 +29,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
   TimetableEditorRepo? _timetableRepo;
   Future<_TimetableData>? _dataFuture;
   int _weekday = DateTime.now().weekday;
+  bool _week = false;
 
   @override
   void didChangeDependencies() {
@@ -147,9 +148,14 @@ class _TimetableScreenState extends State<TimetableScreen> {
   }
 
   Widget _buildTimetable(_TimetableData data) {
-    final List<ClassSlot> slots = data.slots
-        .where((ClassSlot slot) => slot.weekday == _weekday)
-        .toList();
+    final List<ClassSlot> slots =
+        data.slots
+            .where((ClassSlot slot) => _week || slot.weekday == _weekday)
+            .toList()
+          ..sort((a, b) {
+            final day = a.weekday.compareTo(b.weekday);
+            return day == 0 ? a.startTime.compareTo(b.startTime) : day;
+          });
     return Column(
       children: [
         SingleChildScrollView(
@@ -157,15 +163,21 @@ class _TimetableScreenState extends State<TimetableScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           child: Row(
             children: [
+              ChoiceChip(
+                label: const Text('Week'),
+                selected: _week,
+                onSelected: (value) => setState(() => _week = value),
+              ),
               for (int day = DateTime.monday; day <= DateTime.sunday; day++)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 3),
                   child: ChoiceChip(
                     label: Text(_weekdayShortName(day)),
-                    selected: _weekday == day,
+                    selected: !_week && _weekday == day,
                     onSelected: (bool selected) {
                       if (selected) {
                         setState(() {
+                          _week = false;
                           _weekday = day;
                         });
                       }
@@ -179,7 +191,9 @@ class _TimetableScreenState extends State<TimetableScreen> {
           child: slots.isEmpty
               ? Center(
                   child: Text(
-                    'No classes scheduled for ${_weekdayName(_weekday)}.',
+                    _week
+                        ? 'No classes scheduled this week.'
+                        : 'No classes scheduled for ${_weekdayName(_weekday)}.',
                   ),
                 )
               : ListView.builder(
@@ -189,44 +203,62 @@ class _TimetableScreenState extends State<TimetableScreen> {
                     final ClassSlot slot = slots[index];
                     final Course? course = data.coursesById[slot.courseId];
                     if (course == null) {
-                      throw StateError(
-                        'Class slot ${slot.id} has no active course.',
-                      );
+                      return const ListTile(title: Text('Course unavailable'));
                     }
                     final String room = slot.room ?? course.room ?? '';
                     final String roomSuffix = room.isEmpty ? '' : ' · $room';
-                    return Card(
-                      child: ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor: Color(course.color),
-                          child: const Icon(
-                            Icons.schedule,
-                            color: Colors.white,
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (_week &&
+                            (index == 0 ||
+                                slots[index - 1].weekday != slot.weekday))
+                          Padding(
+                            padding: const EdgeInsets.only(top: 12, bottom: 4),
+                            child: Text(
+                              _weekdayName(slot.weekday),
+                              style: Theme.of(context).textTheme.titleMedium
+                                  ?.copyWith(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .primary,
+                                  ),
+                            ),
+                          ),
+                        Card(
+                          child: ListTile(
+                            leading: CircleAvatar(
+                              backgroundColor: Color(course.color),
+                              child: const Icon(
+                                Icons.schedule,
+                                color: Colors.white,
+                              ),
+                            ),
+                            title: Text(
+                              slot.kind == slotKindEvent
+                                  ? slot.teacher ?? course.displayName
+                                  : course.displayName,
+                            ),
+                            // The source badge sits under the time, so the
+                            // course name keeps the full width.
+                            subtitle: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${slot.startTime}–${slot.endTime}'
+                                  '$roomSuffix'
+                                  ' · ${slot.kind}',
+                                ),
+                                if (slot.source == sourceImport) ...[
+                                  const SizedBox(height: 6),
+                                  const SourceBadge(label: 'imported'),
+                                ],
+                              ],
+                            ),
+                            onTap: () => _openCourse(course),
                           ),
                         ),
-                        title: Text(
-                          slot.kind == slotKindEvent
-                              ? slot.teacher ?? course.displayName
-                              : course.displayName,
-                        ),
-                        // The source badge sits under the time, so the
-                        // course name keeps the full width.
-                        subtitle: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '${slot.startTime}–${slot.endTime}'
-                              '$roomSuffix'
-                              ' · ${slot.kind}',
-                            ),
-                            if (slot.source == sourceImport) ...[
-                              const SizedBox(height: 6),
-                              const SourceBadge(label: 'imported'),
-                            ],
-                          ],
-                        ),
-                        onTap: () => _openCourse(course),
-                      ),
+                      ],
                     );
                   },
                 ),
