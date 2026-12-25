@@ -58,6 +58,7 @@ List<Task> visibleTasks(
   required String query,
   required int? courseId,
   required bool classroomOnly,
+  bool examsOnly = false,
   required TaskSort sort,
   required DateTime now,
 }) {
@@ -73,6 +74,9 @@ List<Task> visibleTasks(
   ];
   final Map<Task, int> groupOrder = {};
   for (final Task task in tasks) {
+    if (examsOnly && !examKinds.contains(task.kind)) {
+      continue;
+    }
     if (classroomOnly && task.source != sourceClassroom) {
       continue;
     }

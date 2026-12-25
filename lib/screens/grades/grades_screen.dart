@@ -293,7 +293,20 @@ class _GradesScreenState extends State<GradesScreen> {
               title: Text(probationNotice(probationLevel(cgpa), cgpa)),
             ),
           ),
-        const SectionHeader(title: 'This semester'),
+        SectionHeader(
+          title: 'This semester',
+          actionLabel:
+              data.courses.any(
+                (row) =>
+                    row.course.actualGrade == null &&
+                    row.course.creditHours > 0,
+              )
+              ? 'What if?'
+              : null,
+          onAction: () => Navigator.of(
+            context,
+          ).push<void>(MaterialPageRoute(builder: (_) => _GradePreview(data))),
+        ),
         if (data.courses.isEmpty)
           const Card(child: ListTile(title: Text('No courses this semester.'))),
         for (final _CourseGrade row in data.courses)
@@ -420,6 +433,125 @@ class _GradesScreenState extends State<GradesScreen> {
           onPressed: () => _chooseActualGrade(course, scale),
         ),
         onTap: () => _openCourseMarks(course),
+      ),
+    );
+  }
+}
+
+// All changes live on this route. Closing it discards the scenario.
+class _GradePreview extends StatefulWidget {
+  const _GradePreview(this.data);
+  final _GradesData data;
+
+  @override
+  State<_GradePreview> createState() => _GradePreviewState();
+}
+
+class _GradePreviewState extends State<_GradePreview> {
+  final Map<_CourseGrade, String> _choices = {};
+
+  @override
+  Widget build(BuildContext context) {
+    final data = widget.data;
+    final current = gpaOf([
+      for (final row in data.courses)
+        GpaCourse(
+          credits: row.course.creditHours,
+          points: gradePointsFor(
+            actualGrade: row.course.actualGrade ?? _choices[row],
+            currentPercent: row.currentPercent,
+            scale: data.scale,
+          ),
+        ),
+    ]);
+    final cgpa = cgpaOf(previousTotals(data.prevSemesters), current);
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('What if?'),
+        actions: [
+          TextButton(
+            onPressed: _choices.isEmpty ? null : () => setState(_choices.clear),
+            child: const Text('Reset'),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(16),
+              color: theme.colorScheme.primaryContainer,
+              child: DefaultTextStyle(
+                style: theme.textTheme.titleLarge!.copyWith(
+                  color: theme.colorScheme.onPrimaryContainer,
+                ),
+                child: Wrap(
+                  alignment: WrapAlignment.spaceAround,
+                  spacing: 12,
+                  children: [
+                    Text('GPA ${current.gpa?.toStringAsFixed(2) ?? "–"}'),
+                    Text('CGPA ${cgpa?.toStringAsFixed(2) ?? "–"}'),
+                  ],
+                ),
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  const Text(
+                    'Try a final grade for each course. Tap it again to use current marks. Your saved grades stay the same.',
+                  ),
+                  const SizedBox(height: 12),
+                  for (final row in data.courses)
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              row.course.displayName,
+                              style: theme.textTheme.titleMedium,
+                            ),
+                            if (row.course.creditHours <= 0)
+                              const Text('No GPA credits')
+                            else if (row.course.actualGrade != null)
+                              Text('Recorded grade · ${row.course.actualGrade}')
+                            else ...[
+                              Text(
+                                '${row.course.creditHours} credits · ${row.currentPercent == null ? "No marks yet" : "${row.currentPercent!.toStringAsFixed(1)}% so far"}',
+                              ),
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 6,
+                                children: [
+                                  for (final grade in data.scale)
+                                    ChoiceChip(
+                                      label: Text(grade.letter),
+                                      selected: _choices[row] == grade.letter,
+                                      onSelected: (selected) => setState(() {
+                                        if (selected) {
+                                          _choices[row] = grade.letter;
+                                        } else {
+                                          _choices.remove(row);
+                                        }
+                                      }),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

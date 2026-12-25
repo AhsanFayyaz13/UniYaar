@@ -127,6 +127,28 @@ void main() {
     expect(find.text('Actual grade W · not in GPA · 3 cr'), findsOneWidget);
   });
 
+  testWidgets('GPA preview updates and resets without storing grades', (
+    tester,
+  ) async {
+    final marks = _MemoryMarksRepo();
+    final courses = _MemoryCourseRepo([
+      const Course(id: 1, name: 'PDC', creditHours: 3, color: 0xff1565c0),
+    ]);
+    await tester.pumpWidget(_wrap(marks, courses, const GradesScreen()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('What if?'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('A'));
+    await tester.pumpAndSettle();
+    expect(find.text('GPA 4.00'), findsOneWidget);
+    await tester.tap(find.text('Reset'));
+    await tester.pumpAndSettle();
+    expect(find.text('GPA 4.00'), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(marks.actualGrades, isEmpty);
+  });
+
   testWidgets('The edit button on a course saves its actual grade', (
     WidgetTester tester,
   ) async {

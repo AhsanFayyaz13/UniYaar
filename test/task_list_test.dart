@@ -32,6 +32,25 @@ void main() {
   );
   const work = [lab, report];
 
+  test('Exams only keeps midterms and finals', () {
+    const mid = Task(title: 'Mid', kind: 'mid', dueAt: '2027-01-02');
+    const exam = Task(title: 'Final', kind: 'final', dueAt: '2027-01-04');
+    expect(
+      visibleTasks(
+        [lab, mid, report, exam],
+        courses: const {},
+        classroomNames: const {},
+        query: '',
+        courseId: null,
+        classroomOnly: false,
+        examsOnly: true,
+        sort: TaskSort.date,
+        now: now,
+      ),
+      [mid, exam],
+    );
+  });
+
   test('Done uses completion dates and Course sorts by the displayed name', () {
     const done = [
       Task(

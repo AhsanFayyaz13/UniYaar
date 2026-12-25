@@ -77,6 +77,14 @@ void main() {
     expect(find.text('Missing'), findsOneWidget);
     expect(find.text('Assigned'), findsOneWidget);
     expect(find.text('Lecture 5 slides'), findsNothing);
+    await tester.tap(find.byTooltip('Search Classroom'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'LAB 4');
+    await tester.pumpAndSettle();
+    expect(find.text('Lab 3'), findsNothing);
+    expect(find.text('Lab 4'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close search'));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.text('Materials (1)'));
     await tester.pumpAndSettle();

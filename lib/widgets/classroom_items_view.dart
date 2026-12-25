@@ -6,6 +6,9 @@
 
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'local_search_field.dart';
+
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -45,6 +48,14 @@ class _ClassroomItemsViewState extends State<ClassroomItemsView> {
 
   late Future<List<ClassroomItem>> _itemsFuture;
   String _section = 'work';
+  final _search = TextEditingController();
+  bool _searching = false;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -95,7 +106,13 @@ class _ClassroomItemsViewState extends State<ClassroomItemsView> {
           );
         }
         final List<ClassroomItem> all = snapshot.data ?? [];
-        final List<ClassroomItem> shown = all
+        final query = _search.text.trim().toLowerCase();
+        final filtered = all.where(
+          (item) =>
+              item.title.toLowerCase().contains(query) ||
+              (item.description?.toLowerCase().contains(query) ?? false),
+        );
+        final List<ClassroomItem> shown = filtered
             .where((ClassroomItem item) => item.kind == _section)
             .toList();
         if (_section == 'work') {
@@ -105,6 +122,15 @@ class _ClassroomItemsViewState extends State<ClassroomItemsView> {
         return ListView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
           children: [
+            if (_searching)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: LocalSearchField(
+                  label: 'Search Classroom',
+                  controller: _search,
+                  onChanged: () => setState(() {}),
+                ),
+              ),
             // Chips wrap onto a second line with large text.
             Wrap(
               spacing: 8,
@@ -115,10 +141,19 @@ class _ClassroomItemsViewState extends State<ClassroomItemsView> {
                   ChoiceChip(
                     label: Text(
                       '${section.value} '
-                      '(${all.where((ClassroomItem item) => item.kind == section.key).length})',
+                      '(${filtered.where((ClassroomItem item) => item.kind == section.key).length})',
                     ),
                     selected: _section == section.key,
                     onSelected: (_) => setState(() => _section = section.key),
+                  ),
+                if (all.isNotEmpty)
+                  IconButton(
+                    tooltip: _searching ? 'Close search' : 'Search Classroom',
+                    icon: Icon(_searching ? Icons.close : Icons.search),
+                    onPressed: () => setState(() {
+                      _searching = !_searching;
+                      _search.clear();
+                    }),
                   ),
               ],
             ),
@@ -132,6 +167,8 @@ class _ClassroomItemsViewState extends State<ClassroomItemsView> {
                   all.isEmpty
                       ? 'Nothing synced from Classroom yet. Tap Sync now in '
                             'More → Google Classroom.'
+                      : query.isNotEmpty
+                      ? 'No matches in this section.'
                       : 'No ${_sectionNames[_section]!.toLowerCase()} here.',
                   textAlign: TextAlign.center,
                 ),

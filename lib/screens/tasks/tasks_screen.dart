@@ -53,6 +53,7 @@ class _TasksScreenState extends State<TasksScreen>
   /// Classroom tasks added since the student last looked (shown as "New").
   final Set<String> _newTaskIds = {};
   bool _classroomOnly = false;
+  bool _examsOnly = false;
   bool _showHidden = false;
   bool _needsReconnect = false;
   bool _loading = true;
@@ -189,6 +190,7 @@ class _TasksScreenState extends State<TasksScreen>
         _searching = false;
         _courseId = null;
         _classroomOnly = false;
+        _examsOnly = false;
       }
       await _loadTasks();
     }
@@ -268,6 +270,7 @@ class _TasksScreenState extends State<TasksScreen>
       _query = '';
       _courseId = null;
       _classroomOnly = false;
+      _examsOnly = false;
       _showHidden = false;
     });
     if (reload) {
@@ -376,11 +379,15 @@ class _TasksScreenState extends State<TasksScreen>
       query: _query,
       courseId: _courseId,
       classroomOnly: _classroomOnly,
+      examsOnly: _examsOnly,
       sort: _sort,
       now: now,
     );
     final bool filtered =
-        _query.trim().isNotEmpty || _courseId != null || _classroomOnly;
+        _query.trim().isNotEmpty ||
+        _courseId != null ||
+        _classroomOnly ||
+        _examsOnly;
     final Course? selected = _courses[_courseId];
     return Column(
       children: [
@@ -416,6 +423,12 @@ class _TasksScreenState extends State<TasksScreen>
                       _classroomOnly = selected;
                     });
                   },
+                ),
+                const SizedBox(width: 8),
+                FilterChip(
+                  label: const Text('Exams only'),
+                  selected: _examsOnly,
+                  onSelected: (value) => setState(() => _examsOnly = value),
                 ),
                 const SizedBox(width: 8),
                 FilterChip(
