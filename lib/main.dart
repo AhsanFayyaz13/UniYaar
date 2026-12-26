@@ -9,6 +9,8 @@ import 'repositories/attendance_repo.dart';
 import 'repositories/bus_route_repo.dart';
 import 'repositories/classroom_repo.dart';
 import 'repositories/course_repo.dart';
+import 'repositories/focus_repo.dart';
+import 'repositories/library_repo.dart';
 import 'repositories/marks_repo.dart';
 import 'repositories/task_repo.dart';
 import 'repositories/timetable_editor_repo.dart';
@@ -38,6 +40,8 @@ class UniYaarApp extends StatelessWidget {
         // Repositories are shared; ChangeNotifier providers are added per feature.
         Provider<SettingsRepo>(create: (_) => SettingsRepo()),
         Provider<CourseRepo>(create: (_) => CourseRepo()),
+        Provider<FocusRepo>(create: (_) => FocusRepo()),
+        Provider<LibraryRepo>(create: (_) => LibraryRepo()),
         Provider<MarksRepo>(create: (_) => MarksRepo()),
         Provider<ClassroomRepo>(create: (_) => ClassroomRepo()),
         Provider<TaskRepo>(create: (_) => TaskRepo()),

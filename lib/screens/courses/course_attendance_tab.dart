@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../logic/attendance.dart';
+import '../../logic/study_stats.dart';
+import '../../repositories/timetable_editor_repo.dart';
 import '../../models/attendance_record.dart';
 import '../../repositories/attendance_repo.dart';
 import '../../services/notification_service.dart';
@@ -18,7 +20,8 @@ class _AttendanceData {
   final CourseAttendance? meter;
   final List<AttendanceRecord> records;
 
-  const _AttendanceData(this.meter, this.records);
+  final StudyStats stats;
+  const _AttendanceData(this.meter, this.records, this.stats);
 }
 
 class CourseAttendanceTab extends StatefulWidget {
@@ -45,6 +48,7 @@ class _CourseAttendanceTabState extends State<CourseAttendanceTab> {
   }
 
   Future<_AttendanceData> _load() async {
+    final editor = context.read<TimetableEditorRepo>();
     final List<CourseAttendance> meters = await _repo!.getCourseMeters();
     CourseAttendance? meter;
     for (final CourseAttendance item in meters) {
@@ -55,7 +59,15 @@ class _CourseAttendanceTabState extends State<CourseAttendanceTab> {
     final List<AttendanceRecord> records = await _repo!.getRecordsForCourse(
       widget.courseId,
     );
-    return _AttendanceData(meter, records);
+    final slots = await editor.getClassSlots(courseId: widget.courseId);
+    return _AttendanceData(
+      meter,
+      records,
+      studyStats(records, {
+        for (final slot in slots)
+          if (slot.id != null) slot.id!: slot.kind,
+      }),
+    );
   }
 
   void _reload() {
@@ -132,6 +144,7 @@ class _CourseAttendanceTabState extends State<CourseAttendanceTab> {
           children: [
             if (data.meter != null)
               AttendanceMeterCard(courseAttendance: data.meter!),
+            if (data.stats.held > 0) _analytics(data.stats),
             const SizedBox(height: 8),
             Text('Classes', style: Theme.of(context).textTheme.titleMedium),
             if (data.records.isNotEmpty)
@@ -179,6 +192,51 @@ class _CourseAttendanceTabState extends State<CourseAttendanceTab> {
   String _formatDate(String date) {
     final DateTime? parsed = DateTime.tryParse(date);
     return parsed == null ? date : DateFormat('EEE d MMM').format(parsed);
+  }
+
+  Widget _analytics(StudyStats stats) {
+    final theme = Theme.of(context);
+    Widget bar(String label, AttendanceCount count) => Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '$label · ${count.present}/${count.held} · ${(count.ratio * 100).toStringAsFixed(1)}%',
+          ),
+          const SizedBox(height: 6),
+          LinearProgressIndicator(
+            value: count.ratio,
+            minHeight: 7,
+            borderRadius: BorderRadius.circular(8),
+          ),
+        ],
+      ),
+    );
+    return Card(
+      child: ExpansionTile(
+        title: const Text('Attendance insights'),
+        subtitle: Text('Current streak · ${stats.streak} in a row'),
+        childrenPadding: const EdgeInsets.all(16),
+        expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('If you miss the next class', style: theme.textTheme.labelLarge),
+          Text(
+            '${stats.afterMiss.toStringAsFixed(1)}%',
+            style: theme.textTheme.headlineSmall,
+          ),
+          const SizedBox(height: 16),
+          for (final group in stats.counts.entries) bar(group.key, group.value),
+          Text('Monthly attendance', style: theme.textTheme.titleMedium),
+          const SizedBox(height: 8),
+          for (final month in stats.months.entries)
+            bar(
+              DateFormat('MMM yyyy').format(DateTime.parse('${month.key}-01')),
+              month.value,
+            ),
+        ],
+      ),
+    );
   }
 
   String _statusLabel(String status) {

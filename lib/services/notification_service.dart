@@ -379,6 +379,39 @@ class NotificationService {
     }
   }
 
+  /// US-21 uses the dedicated focus ID from §6.6, independent of class refreshes.
+  Future<void> setFocusAlarm(DateTime? end) async {
+    await _ensureInitialized();
+    const id = 3000000;
+    await _plugin.cancel(id: id);
+    if (end == null || !end.isAfter(DateTime.now())) return;
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
+    if (android == null || !await notificationsEnabled()) return;
+    final exact =
+        await _settingsRepo.getBool(SettingsKeys.preciseReminders) &&
+        await android.canScheduleExactNotifications() == true;
+    await _plugin.zonedSchedule(
+      id: id,
+      title: appName,
+      body: 'Focus session complete. Take a break.',
+      scheduledDate: timezone.TZDateTime.from(end, timezone.local),
+      notificationDetails: NotificationDetails(
+        android: _androidDetails(
+          channelId: 'focus',
+          channelName: 'Focus timer',
+          description: 'End of a study session.',
+          sound: await _readSound(),
+        ),
+      ),
+      androidScheduleMode: exact
+          ? AndroidScheduleMode.exactAllowWhileIdle
+          : AndroidScheduleMode.inexactAllowWhileIdle,
+    );
+  }
+
   /// Removes the "Did you attend?" notification of one class, after the
   /// student marked it on Today. Example: marking PDC on 21 Dec removes the
   /// shown question whose payload is {slotId: 12, date: 2026-12-21}.
