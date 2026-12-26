@@ -1,6 +1,9 @@
 // Guides students through timetable and exam imports (US-4 and US-4b).
 
 import 'package:material_ui/material_ui.dart';
+
+import '../../logic/study_breaks.dart';
+
 import 'package:provider/provider.dart';
 
 import '../../logic/exam_import_mapper.dart';
@@ -334,6 +337,17 @@ class _TimetableImportScreenState extends State<TimetableImportScreen> {
         events: events,
         extraClasses: encodeExtraClasses(_timetableExtras(sheet, batch)),
       );
+      // A separate index for the whole sheet, independent of personal classes.
+      try {
+        final grid = RoomGrid.fromSheet(
+          sheet.result,
+          sheet.name,
+          DateTime.now(),
+        );
+        await _settingsRepo!.setString(RoomGrid.key, grid.encode());
+      } catch (error) {
+        debugPrint('Room index unavailable: $error');
+      }
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(const SnackBar(content: Text('Timetable imported.')));

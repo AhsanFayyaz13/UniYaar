@@ -13,6 +13,7 @@ import '../../services/notification_service.dart';
 import '../../utils/constants.dart';
 import '../courses/course_detail_screen.dart';
 import 'days_off_screen.dart';
+import 'study_breaks_screen.dart';
 import 'timetable_import_screen.dart';
 import '../../widgets/source_badge.dart';
 import '../../widgets/error_state.dart';
@@ -113,6 +114,14 @@ class _TimetableScreenState extends State<TimetableScreen> {
       appBar: AppBar(
         title: const Text('Timetable'),
         actions: [
+          IconButton(
+            tooltip: 'Free periods and rooms',
+            icon: const Icon(Icons.free_breakfast_outlined),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const StudyBreaksScreen()),
+            ),
+          ),
           IconButton(
             tooltip: 'Import timetable or exams',
             onPressed: _openImport,

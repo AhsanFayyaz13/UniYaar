@@ -261,7 +261,7 @@ ParsedTimetableCell parseClassCell(String rawText) {
     code: code,
     name: _courseName(text, codeMatch),
     type: _sessionType(text),
-    room: _findRoom(text),
+    room: findTimetableRoom(text),
     teacher: _findTeacher(text),
   );
 }
@@ -611,7 +611,7 @@ TimetableParseResult _parseList(List<List<String?>> rows, _ListHeader header) {
     final String? room = _optionalCellAt(row, header.columns['room']);
     final String? normalizedRoom = room == null
         ? null
-        : _findRoom(room) ?? room;
+        : findTimetableRoom(room) ?? room;
     final String? normalizedTeacher = teacher == null
         ? null
         : _findTeacher(teacher) ?? teacher;
@@ -755,7 +755,7 @@ String _sessionType(String text) {
 }
 
 /// Returns the last room token, e.g. `R21` becomes `R021`.
-String? _findRoom(String text) {
+String? findTimetableRoom(String text) {
   final List<RegExpMatch> matches = _roomPattern.allMatches(text).toList();
   if (matches.isEmpty) {
     return null;
