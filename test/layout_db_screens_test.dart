@@ -11,6 +11,10 @@ import 'package:provider/provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:uniyaar/db/app_database.dart';
+import 'package:uniyaar/repositories/library_repo.dart';
+import 'package:uniyaar/repositories/focus_repo.dart';
+import 'package:uniyaar/screens/focus/focus_screen.dart';
+import 'package:uniyaar/screens/timetable/study_breaks_screen.dart';
 import 'package:uniyaar/models/bus_departure.dart';
 import 'package:uniyaar/models/bus_route.dart';
 import 'package:uniyaar/models/class_slot.dart';
@@ -230,6 +234,11 @@ void main() {
     'Bus': () => const BusScreen(),
     'Bus import': () => const BusImportScreen(),
     'Timetable': () => const TimetableScreen(),
+    'Course library': () =>
+        CourseDetailScreen(course: savedCourse, initialTab: 5),
+    'Focus': () => const FocusScreen(),
+    'Free periods': () => const StudyBreaksScreen(),
+    'Rooms': () => const RoomFinderScreen(),
     'Days off': () => const DaysOffScreen(),
     'Classroom': () => const ClassroomScreen(),
     'Course detail · Classes': () => CourseDetailScreen(course: savedCourse),
@@ -259,6 +268,11 @@ void main() {
             ),
           );
           await tester.pumpAndSettle();
+          // The fixture has weekday classes only. Check Monday even on weekends.
+          if (screen.key == 'Timetable') {
+            await tester.tap(find.text('Mon'));
+            await tester.pumpAndSettle();
+          }
           // The screen really loaded the seeded data, not an error.
           expect(find.textContaining("couldn't"), findsNothing);
           expect(find.textContaining('could not'), findsNothing);
@@ -327,6 +341,10 @@ const Map<String, String> _expectedText = {
   'Timetable': '13:45',
   'Days off': 'Quaid-e-Azam',
   'Classroom': 'Classroom',
+  'Course library': 'Parallel computing past papers',
+  'Rooms': 'Choose timetable',
+  'Focus': 'Start focus',
+  'Free periods': 'Next seven days',
   'Course detail · Classes': '13:45',
   'Course detail · Attendance': 'Attend',
   'Course detail · Marks': 'Sessional',
@@ -362,6 +380,13 @@ Future<void> _seedDatabase() async {
     ),
   );
   savedCourse = (await courseRepo.getCourse(courseId))!;
+  await LibraryRepo().save(
+    courseId: courseId,
+    title: 'Parallel computing past papers and important exam questions',
+    category: 'Past papers',
+    semester: 'Fall 2025',
+    content: 'OpenMP',
+  );
 
   // A ticked Classroom class from a long university account, linked to the
   // course, with long coursework that is past due and not turned in.
@@ -478,6 +503,8 @@ Widget _withRealRepos(Widget child) {
       Provider<SettingsRepo>.value(value: settingsRepo),
       Provider<CourseRepo>.value(value: courseRepo),
       Provider<MarksRepo>.value(value: MarksRepo()),
+      Provider<LibraryRepo>.value(value: LibraryRepo()),
+      Provider<FocusRepo>.value(value: FocusRepo()),
       Provider<TaskRepo>.value(value: taskRepo),
       Provider<ClassroomRepo>.value(value: classroomRepo),
       Provider<TimetableEditorRepo>.value(value: editorRepo),

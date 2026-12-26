@@ -1,5 +1,5 @@
 // Course detail (SPEC §4 screen 4): tabs Classes · Attendance · Marks · Tasks
-// · Classroom (US-3, US-9, US-13, US-15, SPEC §6.9 v2), plus Edit and Archive.
+// · Classroom · Library (US-3, US-9, US-13, US-15, SPEC §6.9 v2), plus Edit and Archive.
 
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -15,6 +15,8 @@ import 'course_attendance_tab.dart';
 import 'course_classroom_tab.dart';
 import 'course_form_screen.dart';
 import 'course_tasks_tab.dart';
+import 'course_library_tab.dart';
+import '../focus/focus_screen.dart';
 import 'slot_form_sheet.dart';
 import '../../widgets/error_state.dart';
 import '../../widgets/source_badge.dart';
@@ -23,11 +25,12 @@ class CourseDetailScreen extends StatefulWidget {
   final Course course;
 
   /// The tab to open first: 0 Classes, 1 Attendance, 2 Marks, 3 Tasks,
-  /// 4 Classroom.
+  /// 4 Classroom, 5 Library.
   /// Grades opens the Marks tab, where What do I need? is.
   final int initialTab;
 
   static const int marksTab = 2;
+  static const int libraryTab = 5;
 
   const CourseDetailScreen({
     super.key,
@@ -52,7 +55,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
     super.initState();
     _course = widget.course;
     _tabController = TabController(
-      length: 5,
+      length: 6,
       vsync: this,
       initialIndex: widget.initialTab,
     );
@@ -242,6 +245,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
             Tab(text: 'Marks'),
             Tab(text: 'Tasks'),
             Tab(text: 'Classroom'),
+            Tab(text: 'Library'),
           ],
         ),
       ),
@@ -253,6 +257,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
           MarksTab(courseId: _course.id!, courseName: _course.displayName),
           CourseTasksTab(courseId: _course.id!),
           CourseClassroomTab(courseId: _course.id!),
+          CourseLibraryTab(courseId: _course.id!),
         ],
       ),
       floatingActionButton: _tabController.index == 0
@@ -285,7 +290,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
           return _buildError(StateError('Class times could not be loaded.'));
         }
         return ListView(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
           children: [
             Card(
               child: ListTile(
@@ -304,6 +309,29 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
               ),
             ),
             const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton.tonalIcon(
+                  onPressed: () =>
+                      _tabController.animateTo(CourseDetailScreen.libraryTab),
+                  icon: const Icon(Icons.folder_outlined),
+                  label: const Text('Course library'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => FocusScreen(courseId: _course.id),
+                    ),
+                  ),
+                  icon: const Icon(Icons.timer_outlined),
+                  label: const Text('Focus'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
             Text(
               'Weekly class times',
               style: Theme.of(context).textTheme.titleMedium,

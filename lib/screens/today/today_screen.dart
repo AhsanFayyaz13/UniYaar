@@ -40,6 +40,8 @@ import '../grades/add_marks_sheet.dart';
 import '../settings/profile_screen.dart';
 import '../tasks/task_form_screen.dart';
 import '../timetable/timetable_screen.dart';
+import '../timetable/study_breaks_screen.dart';
+import '../../logic/study_breaks.dart';
 import 'today_class_card.dart';
 import 'today_deadlines.dart';
 
@@ -606,6 +608,16 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
         .where((item) => item != nextClass)
         .toList();
     final TodayDeadlines deadlines = todayDeadlines(summary.tasks, _now);
+    final gap =
+        freePeriods([
+              for (final c in summary.schedule.classes)
+                if (c.attendance?.status != 'cancelled')
+                  Period(c.occurrence.startsAt, c.occurrence.endsAt),
+            ], summary.tasks)
+            .where(
+              (p) => DateUtils.isSameDay(p.start, _now) && p.end.isAfter(_now),
+            )
+            .firstOrNull;
     final _TodayExtras extras = summary.extras;
 
     // Short courses first, so attendance alerts are at the top.
@@ -637,6 +649,20 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
             'No more classes today.',
           ),
         _buildBus(context, summary.busWeek),
+        if (gap != null)
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.free_breakfast_outlined),
+              title: Text(
+                gap.start.isAfter(_now)
+                    ? 'Free period · ${periodLabel(gap)}'
+                    : 'Free until ${DateFormat("HH:mm").format(gap.end)}',
+              ),
+              subtitle: const Text('See free periods and rooms'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _openSchedulePage(const StudyBreaksScreen()),
+            ),
+          ),
         for (final _CancelHint hint in summary.cancelHints)
           _buildCancelHintCard(context, hint),
         _buildExamChips(context, summary, deadlines),
@@ -655,6 +681,15 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
           onOpen: _openTask,
           onComplete: (task) => _setTaskDone(task, true),
         ),
+        if (gap == null)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              icon: const Icon(Icons.meeting_room_outlined),
+              label: const Text('Free periods & rooms'),
+              onPressed: () => _openSchedulePage(const StudyBreaksScreen()),
+            ),
+          ),
         for (final _MarksPrompt prompt in extras.marksPrompts)
           _buildMarksPromptCard(context, prompt, summary.courseNames),
         if (meters.isNotEmpty) ...[

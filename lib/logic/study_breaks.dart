@@ -104,8 +104,9 @@ class RoomGrid {
     for (final e in data.otherItems) {
       record(findTimetableRoom(e.text), e.day, e.start, e.end);
     }
-    if (bookings.isEmpty)
+    if (bookings.isEmpty) {
       throw const FormatException('No rooms in this sheet.');
+    }
     return RoomGrid(
       sheet,
       now,

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../logic/task_list.dart';
+import '../focus/focus_screen.dart';
 import '../../logic/time_labels.dart';
 import '../../models/course.dart';
 import '../../models/task.dart';
@@ -413,6 +414,17 @@ class _TasksScreenState extends State<TasksScreen>
                     ),
                   ),
                   onPressed: _chooseCourse,
+                ),
+                const SizedBox(width: 8),
+                ActionChip(
+                  avatar: const Icon(Icons.timer_outlined),
+                  label: const Text('Focus'),
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => FocusScreen(courseId: _courseId),
+                    ),
+                  ),
                 ),
                 const SizedBox(width: 8),
                 FilterChip(

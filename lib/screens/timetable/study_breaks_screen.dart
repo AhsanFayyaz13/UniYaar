@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../logic/study_breaks.dart';
+import '../focus/focus_screen.dart';
 import '../../repositories/task_repo.dart';
 import '../../repositories/timetable_repo.dart';
 import '../../repositories/settings_repo.dart';
@@ -52,8 +53,9 @@ class _StudyBreaksState extends State<StudyBreaksScreen> {
           final results = <Period>[];
           for (final p in snapshot.data ?? <Period>[]) {
             final start = now.isAfter(p.start) ? now : p.start;
-            if (p.end.difference(start).inMinutes >= minimum)
+            if (p.end.difference(start).inMinutes >= minimum) {
               results.add(Period(start, p.end));
+            }
           }
           return ListView(
             padding: const EdgeInsets.all(16),
@@ -119,6 +121,16 @@ class _StudyBreaksState extends State<StudyBreaksScreen> {
                           ),
                           Text('${p.minutes} minutes free'),
                           TextButton.icon(
+                            icon: const Icon(Icons.timer_outlined),
+                            label: const Text('Start studying'),
+                            onPressed: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const FocusScreen(),
+                              ),
+                            ),
+                          ),
+                          TextButton.icon(
                             icon: const Icon(Icons.meeting_room_outlined),
                             label: const Text('Find a room'),
                             onPressed: () => Navigator.push(
@@ -178,8 +190,9 @@ class _RoomFinderState extends State<RoomFinderScreen> {
   }
 
   void _message(String text) {
-    if (mounted)
+    if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    }
   }
 
   Future<void> _choose() async {
@@ -291,7 +304,7 @@ class _RoomFinderState extends State<RoomFinderScreen> {
                   context: context,
                   initialTime: TimeOfDay.fromDateTime(start),
                 );
-                if (t != null && mounted)
+                if (t != null && mounted) {
                   setState(
                     () => start = DateTime(
                       start.year,
@@ -301,6 +314,7 @@ class _RoomFinderState extends State<RoomFinderScreen> {
                       t.minute,
                     ),
                   );
+                }
               },
             ),
             Wrap(

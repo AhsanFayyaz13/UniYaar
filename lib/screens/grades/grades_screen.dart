@@ -135,13 +135,14 @@ class _GradesScreenState extends State<GradesScreen> {
 
   /// Opens the course on its Marks tab, where the student adds marks and
   /// opens What do I need?. Reloads afterwards so new marks show in the GPA.
-  Future<void> _openCourseMarks(Course course) async {
+  Future<void> _openCourseMarks(
+    Course course, {
+    int tab = CourseDetailScreen.marksTab,
+  }) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (BuildContext context) => CourseDetailScreen(
-          course: course,
-          initialTab: CourseDetailScreen.marksTab,
-        ),
+        builder: (BuildContext context) =>
+            CourseDetailScreen(course: course, initialTab: tab),
       ),
     );
     if (mounted) {
@@ -426,7 +427,18 @@ class _GradesScreenState extends State<GradesScreen> {
           child: Text(badge),
         ),
         title: Text(course.displayName),
-        subtitle: Text('$detail · $credits'),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('$detail · $credits'),
+            TextButton.icon(
+              onPressed: () =>
+                  _openCourseMarks(course, tab: CourseDetailScreen.libraryTab),
+              icon: const Icon(Icons.folder_outlined, size: 18),
+              label: const Text('Study materials'),
+            ),
+          ],
+        ),
         trailing: IconButton(
           tooltip: 'Set actual grade',
           icon: const Icon(Icons.edit_outlined),
