@@ -51,6 +51,8 @@ class SetupWizardScreen extends StatefulWidget {
 
 enum _PermissionStep { ask, waiting, allowed, denied, skipped, failed }
 
+enum _Submission { ready, saving, failed, complete }
+
 class _SetupWizardScreenState extends State<SetupWizardScreen> {
   // Steps: 0 About you, 1 Semester, 2 Attendance, 3 Rules, 4 Timetable,
   // 5 Classroom, 6 Notifications.
@@ -76,7 +78,7 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
   String _timetableChoice = 'skip';
   bool _importExams = false;
   _PermissionStep _permission = _PermissionStep.ask;
-  Future<void>? _saveFuture;
+  _Submission _submission = _Submission.ready;
 
   @override
   void dispose() {
@@ -122,9 +124,33 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
       });
       return;
     }
-    setState(() {
-      _saveFuture = _saveSetup();
-    });
+    _finish();
+  }
+
+  Future<void> _finish() async {
+    if (_permission == _PermissionStep.waiting ||
+        _submission == _Submission.saving ||
+        _submission == _Submission.complete) {
+      return;
+    }
+    setState(() => _submission = _Submission.saving);
+    try {
+      await _saveSetup();
+    } catch (error) {
+      debugPrint('Could not save setup: $error');
+      if (mounted) setState(() => _submission = _Submission.failed);
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _submission = _Submission.complete);
+    // Hand off once, outside build, including any selected import screens.
+    widget.onComplete(
+      SetupFollowUp(
+        addManualCourses: _timetableChoice == 'manual',
+        importTimetable: _timetableChoice == 'import',
+        importExams: _importExams,
+      ),
+    );
   }
 
   /// Fills the semester name, e.g. "Fall 2026 · Semester 7", unless the
@@ -151,6 +177,9 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
         ? DateFormat('yyyy-MM-dd').format(DateTime.now())
         : null;
 
+    // Save the profile before saveInitialSetup marks onboarding complete.
+    final photo = _profile.photoPath.value;
+    await widget.settingsRepo.saveSettings(_profile.toSettings());
     await widget.settingsRepo.saveInitialSetup(
       semesterName: _semesterNameController.text.trim(),
       semesterStart: _semesterStartController.text,
@@ -162,10 +191,8 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
       gradeScale: scale,
       autoPresentSince: autoPresentSince,
     );
-    // The profile (no account; it stays on this phone).
-    await widget.settingsRepo.saveSettings(_profile.toSettings());
     // Only the chosen photo is kept; others picked before are removed.
-    await widget.photoService.deleteOtherPhotos(_profile.photoPath.value);
+    await widget.photoService.deleteOtherPhotos(photo);
   }
 
   void _back() {
@@ -201,6 +228,39 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_submission != _Submission.ready) {
+      return Scaffold(
+        body: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_submission == _Submission.failed) ...[
+                    const Text('Could not save your setup. Please try again.'),
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      onPressed: _finish,
+                      child: const Text('Retry'),
+                    ),
+                  ] else if (_submission == _Submission.saving)
+                    const CircularProgressIndicator(
+                      semanticsLabel: 'Saving setup',
+                    )
+                  else
+                    const Icon(
+                      Icons.check_circle_outline,
+                      size: 48,
+                      semanticLabel: 'Setup complete',
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     final compact =
         MediaQuery.sizeOf(context).height -
             MediaQuery.viewInsetsOf(context).bottom <
@@ -602,7 +662,7 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
               title: Text(_stepNames[i]),
               subtitle: Text(details[i]),
               trailing: const Icon(Icons.edit_outlined, size: 20),
-              onTap: _saveFuture != null
+              onTap: _permission == _PermissionStep.waiting
                   ? null
                   : () => setState(() {
                       _editing = true;
@@ -742,42 +802,16 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
   }
 
   Widget _buildControls() {
-    if (_currentStep == _lastStep && _saveFuture != null) {
-      return FutureBuilder<void>(
-        future: _saveFuture,
-        builder: (BuildContext context, AsyncSnapshot<void> snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snapshot.hasError) {
-            debugPrint('Could not save setup: ${snapshot.error}');
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Text(
-                  'Could not save your setup. Nothing was lost. Please try '
-                  'again.',
-                ),
-                const SizedBox(height: 8),
-                FilledButton(
-                  onPressed: () => setState(() => _saveFuture = _saveSetup()),
-                  child: const Text('Retry'),
-                ),
-              ],
-            );
-          }
-          return FilledButton(
-            onPressed: () => widget.onComplete(
-              SetupFollowUp(
-                addManualCourses: _timetableChoice == 'manual',
-                importTimetable: _timetableChoice == 'import',
-                importExams: _importExams,
-              ),
-            ),
-            child: const Text('Open UniYaar'),
-          );
-        },
-      );
+    if (_currentStep == _lastStep) {
+      if (_permission == _PermissionStep.waiting) {
+        return const SizedBox.shrink();
+      }
+      if (_permission != _PermissionStep.ask) {
+        return FilledButton(
+          onPressed: _finish,
+          child: const Text('Finish setup'),
+        );
+      }
     }
 
     return Row(

@@ -28,9 +28,11 @@ import 'package:uniyaar/utils/theme.dart';
 void main() {
   Future<void> reachNotifications(
     WidgetTester tester,
-    _FakeNotificationService service,
-  ) async {
-    final settings = _FakeSettingsRepo();
+    _FakeNotificationService service, {
+    _FakeSettingsRepo? repo,
+    VoidCallback? onComplete,
+  }) async {
+    final settings = repo ?? _FakeSettingsRepo();
     await tester.pumpWidget(
       _withClassroomDependencies(
         settingsRepo: settings,
@@ -40,7 +42,7 @@ void main() {
           home: SetupWizardScreen(
             settingsRepo: settings,
             notificationService: service,
-            onComplete: (_) {},
+            onComplete: (_) => onComplete?.call(),
           ),
         ),
       ),
@@ -59,7 +61,7 @@ void main() {
     expect(find.text('Allow'), findsNothing);
     expect(find.text('Not now'), findsNothing);
     expect(find.textContaining('Allow notifications so'), findsNothing);
-    expect(find.text('Finish setup'), findsOneWidget);
+    expect(find.text('Open UniYaar'), findsNothing);
   }
 
   for (final granted in [true, false]) {
@@ -69,23 +71,31 @@ void main() {
         final service = _FakeNotificationService();
         final response = Completer<bool>();
         service.respond = () => response.future;
-        await reachNotifications(tester, service);
+        int completions = 0;
+        await reachNotifications(
+          tester,
+          service,
+          onComplete: () => completions++,
+        );
         await tester.tap(find.text('Allow'));
         await tester.pump();
         expectPromptClosed();
         expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        expect(find.text('Finish setup'), findsNothing);
+        expect(find.text('Back'), findsNothing);
         response.complete(granted);
         await tester.pumpAndSettle();
         final result = find.textContaining(
           granted ? 'Notifications are allowed.' : 'Notifications are off.',
         );
         expect(result, findsOneWidget);
-        await tester.tap(find.text('Back'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Continue'));
+        expect(find.text('Back'), findsNothing);
+        await tester.tap(find.text('Finish setup'));
         await tester.pumpAndSettle();
         expectPromptClosed();
-        expect(result, findsOneWidget);
+        expect(find.text('Finish setup'), findsNothing);
+        expect(find.text('Review setup'), findsNothing);
+        expect(completions, 1);
         expect(service.requests, 1);
       },
     );
@@ -103,8 +113,45 @@ void main() {
     expect(find.textContaining('Notifications skipped.'), findsOneWidget);
     await tester.tap(find.text('Finish setup'));
     await tester.pumpAndSettle();
-    expect(find.text('Open UniYaar'), findsOneWidget);
+    expectPromptClosed();
+    expect(find.text('Finish setup'), findsNothing);
   });
+
+  testWidgets(
+    'Submit hides the wizard, guards repeat taps and retries a failed save',
+    (tester) async {
+      final settings = _FakeSettingsRepo();
+      final gate = Completer<void>();
+      settings.pending = gate.future;
+      int completions = 0;
+      await reachNotifications(
+        tester,
+        _FakeNotificationService(),
+        repo: settings,
+        onComplete: () => completions++,
+      );
+      final submit = find.text('Finish setup');
+      await tester.tap(submit);
+      await tester.tap(submit);
+      await tester.pump();
+      expectPromptClosed();
+      expect(submit, findsNothing);
+      expect(find.text('Back'), findsNothing);
+      expect(find.text('Review setup'), findsNothing);
+      expect(settings.saves, 1);
+      expect(completions, 0);
+      gate.completeError(StateError('Write failed'));
+      await tester.pumpAndSettle();
+      expect(completions, 0);
+      settings.pending = null;
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(settings.saves, 2);
+      expect(completions, 1);
+      expect(find.text('Retry'), findsNothing);
+      expectPromptClosed();
+    },
+  );
 
   testWidgets('A failed request offers one retry and clears it after success', (
     tester,
@@ -308,8 +355,8 @@ void main() {
     await tester.tap(find.text('Finish setup'));
     await tester.pumpAndSettle();
     expect(settingsRepo.setupSaved, isTrue);
-    await tester.tap(find.text('Open UniYaar'));
-    await tester.pump();
+    expect(find.text('Open UniYaar'), findsNothing);
+    expect(find.text('Allow'), findsNothing);
 
     expect(followUp?.importTimetable, isTrue);
     expect(followUp?.importExams, isTrue);
@@ -354,8 +401,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Finish setup'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Open UniYaar'));
-    await tester.pump();
+    expect(find.text('Open UniYaar'), findsNothing);
+    expect(find.text('Allow'), findsNothing);
 
     expect(followUp?.addManualCourses, isTrue);
     expect(followUp?.importTimetable, isFalse);
@@ -433,6 +480,8 @@ void _enterValidSemester(WidgetTester tester) {
 
 class _FakeSettingsRepo extends SettingsRepo {
   bool setupSaved = false;
+  int saves = 0;
+  Future<void>? pending;
 
   _FakeSettingsRepo() : super(openDb: () async => throw StateError('Unused.'));
 
@@ -451,6 +500,8 @@ class _FakeSettingsRepo extends SettingsRepo {
     required List<GradePresetRow>? gradeScale,
     required String? autoPresentSince,
   }) async {
+    saves++;
+    await pending;
     setupSaved = true;
   }
 
