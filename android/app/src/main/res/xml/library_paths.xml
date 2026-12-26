@@ -1,0 +1,4 @@
+<!-- Restrict Android's read grants to saved UniYaar course materials. -->
+<paths>
+    <files-path name="course_materials" path="course_materials/" />
+</paths>

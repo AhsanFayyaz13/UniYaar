@@ -6,12 +6,13 @@ import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../utils/constants.dart';
+import '../services/library_files.dart';
 
 class AppDatabase {
   static const String fileName = 'uniyaar.db';
   // Version 2 (group-agreed): classroom_links.account_email and the
   // classroom_items table, for two Google accounts and the Classroom tab.
-  static const int version = 2;
+  static const int version = 3;
 
   // One shared connection for the whole app.
   static Database? _db;
@@ -44,6 +45,7 @@ class AppDatabase {
   static Future<void> eraseAllData() async {
     final String path = join(await getDatabasesPath(), fileName);
     await close();
+    await LibraryFiles.erase();
     await deleteDatabase(path);
   }
 
@@ -67,6 +69,11 @@ class AppDatabase {
   ) async {
     if (oldVersion < 2) {
       await upgradeToVersion2(db);
+    }
+    if (oldVersion < 3) {
+      for (final sql in librarySchema) {
+        await db.execute(sql);
+      }
     }
   }
 
@@ -134,6 +141,26 @@ CREATE TABLE classroom_items (
   max_points REAL,
   link TEXT,
   attachments TEXT)''';
+
+  // Version 3 keeps large attachments outside SQLite. The index matches the
+  // course filter and pinned/recent ordering used by the Library tab.
+  static const librarySchema = [
+    '''CREATE TABLE IF NOT EXISTS course_materials (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      category TEXT NOT NULL,
+      content TEXT NOT NULL DEFAULT '',
+      file_name TEXT,
+      file_path TEXT UNIQUE,
+      file_size INTEGER,
+      semester TEXT NOT NULL DEFAULT '',
+      is_pinned INTEGER NOT NULL DEFAULT 0 CHECK(is_pinned IN (0,1)),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL)''',
+    '''CREATE INDEX IF NOT EXISTS course_materials_recent
+       ON course_materials(course_id, is_pinned DESC, updated_at DESC, id DESC)''',
+  ];
 
   /// Every CREATE TABLE statement from SPEC §7, in an order that respects foreign keys.
   static const List<String> createTableStatements = [
@@ -231,6 +258,7 @@ CREATE TABLE classroom_links (
   ignored INTEGER NOT NULL DEFAULT 0,
   account_email TEXT)''',
     createClassroomItemsTable,
+    ...librarySchema,
     '''
 CREATE TABLE prev_semesters (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
